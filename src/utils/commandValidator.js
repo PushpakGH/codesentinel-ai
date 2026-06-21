@@ -136,9 +136,32 @@ function sanitizeInput(input) {
     .trim();
 }
 
+/**
+ * Validate and filter npm package names for safe use in install commands
+ * @param {string[]} packages - Package names to install
+ * @returns {string[]} Sanitized package names
+ */
+function sanitizeNpmPackageNames(packages) {
+  if (!Array.isArray(packages)) return [];
+
+  const NPM_NAME_PATTERN = /^(@[a-z0-9][\w.-]*\/)?[a-z0-9][\w.-]*(@[\w^.-]+)?$/i;
+
+  return packages
+    .map((pkg) => String(pkg).trim())
+    .filter((pkg) => {
+      if (!pkg || pkg.length > 214) return false;
+      if (!NPM_NAME_PATTERN.test(pkg)) {
+        logger.warn(`Skipping invalid npm package name: ${pkg}`);
+        return false;
+      }
+      return true;
+    });
+}
+
 module.exports = {
   validateCommand,
   sanitizeInput,
+  sanitizeNpmPackageNames,
   ALLOWED_COMMANDS,
   DANGEROUS_PATTERNS
 };

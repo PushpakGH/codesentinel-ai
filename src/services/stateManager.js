@@ -29,6 +29,7 @@ class StateManager {
         const stored = this.context.globalState.get(globalKey);
         if (stored) {
             this.state = stored;
+            this._normalizeBuildSteps();
             logger.info(`✅ Restored state from VS Code Global Storage`);
             return;
         }
@@ -41,6 +42,7 @@ class StateManager {
       try {
         const content = await fs.readFile(this.manifestPath, 'utf-8');
         this.state = JSON.parse(content);
+        this._normalizeBuildSteps();
         logger.info(`✅ Loaded existing manifest from disk`);
         
         // Sync back to global state
@@ -68,6 +70,7 @@ class StateManager {
           buildSteps: {
             scaffold: false,
             uiLibrary: false,
+            theme: false,
             components: false,
             pages: false,
             navigation: false
@@ -174,11 +177,12 @@ class StateManager {
    * Mark build step as complete
    */
   async markStepComplete(step) {
-    if (this.state.buildSteps.hasOwnProperty(step)) {
-      this.state.buildSteps[step] = true;
-      await this.save();
-      logger.debug(`✅ Completed step: ${step}`);
+    if (!this.state.buildSteps) {
+      this.state.buildSteps = {};
     }
+    this.state.buildSteps[step] = true;
+    await this.save();
+    logger.debug(`✅ Completed step: ${step}`);
   }
 
   /**
@@ -201,6 +205,21 @@ class StateManager {
   async markPageGenerated(pageName) {
     this.state.buildSteps[`page_${pageName}`] = true;
     await this.save();
+  }
+
+  /**
+   * Ensure buildSteps has all known keys (backward-compatible with older manifests)
+   */
+  _normalizeBuildSteps() {
+    const defaults = {
+      scaffold: false,
+      uiLibrary: false,
+      theme: false,
+      components: false,
+      pages: false,
+      navigation: false,
+    };
+    this.state.buildSteps = { ...defaults, ...(this.state.buildSteps || {}) };
   }
 
   /**

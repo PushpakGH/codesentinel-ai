@@ -13,6 +13,7 @@ const registryTools = require('../registry/registryTools');
 const builderConfig = require('./projectBuilderConfig');
 const StateManager = require('../services/stateManager');
 const { runCommand } = require('../utils/commandRunner');
+const { sanitizeNpmPackageNames } = require('../utils/commandValidator');
 
 // Micro-services
 const { PlannerService } = require('../services/planner');
@@ -28,12 +29,47 @@ class ProjectBuilderAgent {
   constructor() {
     this.projectPath = null;
     this.projectAnalysis = null;
+    this.engineeredSpec = null;
     
     // Services
     this.stateManager = null;
     this.planner = new PlannerService();
     this.discovery = null; // init later
     this.generator = null; // init later
+  }
+
+  /**
+   * Map planner/MCP projectType values to prompt-friendly types
+   */
+  resolveProjectType() {
+    const raw = this.projectAnalysis?.projectType || this.projectAnalysis?.type;
+    if (!raw) {
+      const desc = (this.projectPlan?.description || '').toLowerCase();
+      if (desc.includes('ide') || desc.includes('editor') || desc.includes('coding platform')) {
+        return 'ide';
+      }
+      if (desc.includes('dashboard') || desc.includes('admin panel')) {
+        return 'dashboard';
+      }
+      return 'web-app';
+    }
+
+    const normalized = String(raw).toLowerCase();
+    if (['nextjs', 'react', 'vite', 'vite-react'].includes(normalized)) {
+      return 'web-app';
+    }
+    return normalized;
+  }
+
+  _getAutoInstallSetting() {
+    const config = vscode.workspace.getConfiguration('codeSentinel');
+    return config.get('autoInstallDependencies', true);
+  }
+
+  _throwIfCancelled(token) {
+    if (token?.isCancellationRequested) {
+      throw new Error('Build cancelled by user');
+    }
   }
 
   // Proxy getters/setters to State Manager
@@ -60,7 +96,8 @@ class ProjectBuilderAgent {
    * Main Entry Point
    * Orchestrates the entire build process
    */
-  async buildProject(userPrompt, projectPath) {
+  async buildProject(userPrompt, projectPath, options = {}) {
+    const { onProgress } = options;
     this.projectPath = projectPath;
     this.stateManager = new StateManager(projectPath); // New instance handles restoration internally
     await this.stateManager.initialize();
@@ -84,12 +121,18 @@ class ProjectBuilderAgent {
     };
 
     return await vscode.window.withProgress(progressOptions, async (progress, token) => {
+      const report = (message, increment) => {
+        progress.report({ message, increment });
+        if (onProgress) onProgress(message, increment);
+      };
+
       try {
         // PHASE 1: PLANNING
-        progress.report({ message: 'Analyzing requirements...', increment: 5 });
+        this._throwIfCancelled(token);
+        report('Analyzing requirements...', 5);
         
         // 1a. Refine Prompt & Review
-        const engineeredSpec = await this.planner.refineAndReview(userPrompt, this.projectPath);
+        this.engineeredSpec = await this.planner.refineAndReview(userPrompt, this.projectPath);
         
         // 1b. Confirmation
         const confirmation = await vscode.window.showInformationMessage(
@@ -99,15 +142,17 @@ class ProjectBuilderAgent {
         if (confirmation !== 'Proceed with Build') return { success: false, reason: 'User cancelled' };
 
         // 1c. Analyze Tech Stack
-        this.projectAnalysis = await this.planner.analyzeProjectType(engineeredSpec.improvedPrompt);
+        this._throwIfCancelled(token);
+        this.projectAnalysis = await this.planner.analyzeProjectType(this.engineeredSpec.improvedPrompt);
         
         // 1d. Create Detailed Plan
-        const plan = await this.planner.createProjectPlan(engineeredSpec.improvedPrompt, this.projectAnalysis);
+        const plan = await this.planner.createProjectPlan(this.engineeredSpec.improvedPrompt, this.projectAnalysis);
         await this.stateManager.savePlan(plan);
         // Note: this.projectPlan getter now reads from stateManager
 
         // PHASE 2 & 3: PARALLEL EXECUTION (Scaffolding + Discovery)
-        progress.report({ message: 'Scaffolding & Discovering...', increment: 30 });
+        this._throwIfCancelled(token);
+        report('Scaffolding & Discovering...', 30);
 
         // 2a. Define Scaffolding Task
         const scaffoldTask = async () => {
@@ -125,13 +170,15 @@ class ProjectBuilderAgent {
                  }
                  
                  await this.createConfigFiles(); 
-                 await this.fixViteConfig(); 
                  await this.createTailwindConfig();
                  await this.setupUILibrary(); 
-                 await this.installDependencies();
-                 
-                 // NEW: Validate and auto-install missing dependencies
-                 await this.validateAndInstallMissingDeps();
+
+                 if (this._getAutoInstallSetting()) {
+                   await this.installDependencies();
+                   await this.validateAndInstallMissingDeps();
+                 } else {
+                   logger.info('Skipping npm install (codeSentinel.autoInstallDependencies is disabled)');
+                 }
                  
                  await this.stateManager.markStepComplete('scaffold');
              }
@@ -150,14 +197,15 @@ class ProjectBuilderAgent {
         ]);
 
         // PHASE 3: DESIGN SYSTEM GENERATION (NEW!)
-        progress.report({ message: 'Generating design system...', increment: 5 });
+        this._throwIfCancelled(token);
+        report('Generating design system...', 5);
         if (!this.stateManager.isStepComplete('theme')) {
              const DesignIntentAnalyzer = require('../services/designIntentAnalyzer');
              const ThemeGenerator = require('../services/themeGenerator');
              
              const analyzer = new DesignIntentAnalyzer();
              const designIntent = analyzer.analyzeIntent(
-               this.spec?.userRequest || this.projectPlan.description,
+               this.engineeredSpec?.improvedPrompt || userPrompt || this.projectPlan.description,
                this.projectPlan.styleIntent || 'minimal'
              );
              
@@ -170,27 +218,31 @@ class ProjectBuilderAgent {
         }
 
         // PHASE 3.5: COMPONENT INSTALLATION (Sequential after scaffold)
-        progress.report({ message: 'Installing components...', increment: 10 });
+        this._throwIfCancelled(token);
+        report('Installing components...', 10);
         if (!this.stateManager.isStepComplete('components')) {
              await this.installComponentsWithFallback(selectedComponents);
              await this.stateManager.markStepComplete('components');
         }
 
         // PHASE 3.75: BUILD COMPONENT CATALOG (NEW!)
-        progress.report({ message: 'Analyzing components...', increment: 5 });
+        this._throwIfCancelled(token);
+        report('Analyzing components...', 5);
         const ComponentCatalog = require('../services/componentCatalog');
         const catalog = new ComponentCatalog(this.projectPath);
         this.componentCatalog = await catalog.buildCatalog(this.installedComponents);
         logger.info(`📚 Component catalog built: ${Object.keys(this.componentCatalog).length} components`);
 
         // PHASE 4: CODE GENERATION
-        progress.report({ message: 'Generating pages...', increment: 40 });
+        this._throwIfCancelled(token);
+        report('Generating pages...', 40);
         const buildStartTime = Date.now();
         await this.generatePages();
         await this.createRootLayout();
 
         // PHASE 5: POST-GENERATION VALIDATION
-        progress.report({ message: 'Validating generated code...', increment: 5 });
+        this._throwIfCancelled(token);
+        report('Validating generated code...', 5);
         const PostGenerationValidator = require('../utils/postGenerationValidator');
         const validator = new PostGenerationValidator(this.projectPath);
         const validationResult = await validator.validateProject();
@@ -230,6 +282,9 @@ class ProjectBuilderAgent {
         return { 
           success: true, 
           projectPath: this.projectPath,
+          projectAnalysis: this.projectAnalysis,
+          generatedPages: this.projectPlan?.pages?.map((p) => p.name) || [],
+          installedComponents: this.installedComponents,
           validation: validationResult,
           stats: {
             duration: totalDuration,
@@ -266,9 +321,7 @@ class ProjectBuilderAgent {
        logger.info(`📝 Features: ${page.features?.join(', ') || 'None specified'}`);
        
        try {
-         // Determine project type from analysis
-         const projectType = this.projectAnalysis?.type || 
-                            (this.projectPlan.description?.toLowerCase().includes('code') ? 'ide' : 'web-app');
+         const projectType = this.resolveProjectType();
          
          const code = await this.generator.generatePageCode(
             page.name, 
@@ -483,9 +536,16 @@ export default config;`;
         if (!components.length) continue;
         
         if (registryId === 'npm') {
-            const res = await runCommand(`npm install ${components.join(' ')}`, this.projectPath, 'Installing npm packages');
+            const safePackages = sanitizeNpmPackageNames(components);
+            if (safePackages.length === 0) continue;
+
+            const res = await runCommand(
+              `npm install ${safePackages.join(' ')}`,
+              this.projectPath,
+              'Installing npm packages'
+            );
             if (res.success && this.stateManager) {
-                for (const pkg of components) await this.stateManager.addComponent('npm', pkg);
+                for (const pkg of safePackages) await this.stateManager.addComponent('npm', pkg);
             }
             continue;
         }
@@ -537,8 +597,11 @@ export default config;`;
     const missing = await validator.validateConfigFiles();
     
     if (missing.length > 0) {
-      logger.info(`📦 Installing missing config dependencies: ${missing.join(', ')}`);
-      const cmd = validator.getInstallCommand(missing);
+      const safePackages = sanitizeNpmPackageNames(missing);
+      if (safePackages.length === 0) return;
+
+      logger.info(`📦 Installing missing config dependencies: ${safePackages.join(', ')}`);
+      const cmd = `npm install ${safePackages.join(' ')}`;
       await runCommand(cmd, this.projectPath, 'Installing missing deps');
     } else {
       logger.info('✅ All config dependencies are installed');
@@ -619,8 +682,9 @@ export function ThemeProvider({
     await fs.writeFile(themeProviderPath, themeProviderCode);
     logger.info('✅ Created ThemeProvider for persistent dark mode');
     
-    // Install next-themes if not already
-    await runCommand('npm install next-themes', this.projectPath, 'Installing next-themes');
+    if (this._getAutoInstallSetting()) {
+      await runCommand('npm install next-themes', this.projectPath, 'Installing next-themes');
+    }
   }
   
   async createNavigationComponent(pages) {
@@ -632,7 +696,7 @@ export function ThemeProvider({
       href: p.route
     }));
     
-    const prompt = `Generate a professional Next.js navbar component for a ${this.projectPlan.styleIntent || 'modern'} ${this.projectAnalysis?.type || 'web'} application.
+    const prompt = `Generate a professional Next.js navbar component for a ${this.projectPlan.styleIntent || 'modern'} ${this.resolveProjectType()} application.
 
 PROJECT: ${this.projectPlan.projectName || 'App'}
 PAGES: ${JSON.stringify(navLinks)}
@@ -795,10 +859,7 @@ export function Navbar() {
        // 3. Fix globals.css for Tailwind v4
        // MOVED TO ThemeGenerator to avoid conflict/overwrite issues
        logger.info('ℹ️  Skipping direct globals.css write (ThemeGenerator handles this)');
-  } 
-  
-  async createTailwindConfig() {}
-  async fixViteConfig() {}
+  }
 }
 
 module.exports = ProjectBuilderAgent;

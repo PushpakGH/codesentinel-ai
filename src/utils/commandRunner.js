@@ -7,6 +7,7 @@ const { exec } = require('child_process');
 const { promisify } = require('util');
 const execAsync = promisify(exec);
 const { logger } = require('./logger');
+const { validateCommand } = require('./commandValidator');
 
 /**
  * Run shell command with error handling and safety checks
@@ -19,9 +20,9 @@ async function runCommand(command, cwd, description) {
   logger.info(`Running: ${description}`);
   logger.debug(`Command: ${command}`);
 
-  // Basic Safety Check
-  if (/\brm\s+-rf\b/i.test(command)) {
-    throw new Error(`Blocked potentially unsafe command: ${command}`);
+  const validation = validateCommand(command);
+  if (!validation.safe) {
+    throw new Error(`Blocked unsafe command: ${validation.reason}`);
   }
 
   try {

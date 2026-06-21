@@ -64,39 +64,45 @@ async function handleGenerateProject(params, mcpServer) {
     const ProjectBuilderAgent = require('../agents/projectBuilder');
     const builder = new ProjectBuilderAgent();
     
-    // Hook into progress events
-    const progressCallback = (phase, percent) => {
-      mcpServer.emit('tool_progress', {
-        tool: 'generate_project',
-        phase,
-        percent
-      });
-    };
-
-    // Execute project generation
-    const result = await builder.buildProject(prompt, projectPath);
+    // Execute project generation with progress forwarding
+    const result = await builder.buildProject(prompt, projectPath, {
+      onProgress: (phase, percent) => {
+        mcpServer.emit('tool_progress', {
+          tool: 'generate_project',
+          phase,
+          percent
+        });
+      }
+    });
     
     if (!result.success) {
-      throw new Error(result.error || 'Project generation failed');
+      throw new Error(result.error || result.reason || 'Project generation failed');
     }
 
-    // Return structured result
+    const analysis = result.projectAnalysis || {};
+    const nextSteps = [`cd ${projectPath}`];
+    const config = vscode.workspace.getConfiguration('codeSentinel');
+    if (!config.get('autoInstallDependencies', true)) {
+      nextSteps.push('npm install');
+    }
+    nextSteps.push('npm run dev');
+
+    // Return structured result aligned with buildProject return shape
     return {
       success: true,
       projectPath: projectPath,
-      projectType: result.projectAnalysis?.projectType || projectType || 'auto',
-      generatedFiles: result.generatedPages?.length || 0,
+      projectType: analysis.projectType || projectType || 'nextjs',
+      generatedFiles: result.generatedPages?.length || result.stats?.pages || 0,
+      generatedPages: result.generatedPages || [],
       installedComponents: result.installedComponents || {},
       techStack: {
-        framework: result.projectAnalysis?.framework || 'react',
-        language: result.projectAnalysis?.language || 'javascript'
+        framework: analysis.projectType === 'vite' ? 'vite' : 'nextjs',
+        language: analysis.language || 'typescript'
       },
+      validation: result.validation,
+      stats: result.stats,
       message: `✅ Project generated successfully at ${projectPath}`,
-      nextSteps: [
-        `cd ${projectPath}`,
-        'npm install',
-        'npm run dev'
-      ]
+      nextSteps
     };
     
   } catch (error) {
