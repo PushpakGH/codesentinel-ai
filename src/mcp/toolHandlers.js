@@ -42,11 +42,14 @@ async function handleToolCall(toolName, params, mcpServer) {
 }
 
 async function handlePlanProject(params) {
-  const { prompt, projectType = 'auto' } = params || {};
-  const { planProject } = require('../builder/projectSpec');
+  const { prompt, projectType = 'auto', planner = 'template' } = params || {};
+  if (!['template', 'ai'].includes(planner)) throw new Error('Choose the local or AI blueprint planner.');
+  if (planner === 'ai' && !require('vscode').workspace.isTrusted) throw new Error('Trust the workspace before using the AI planner.');
+  const { planProject, proposeWithConfiguredProvider } = require('../builder/projectSpec');
   const { describeBlueprint } = require('../builder/blueprintArtifacts');
-  const { spec } = await planProject({ prompt, choice: projectType, title: 'Project blueprint' });
-  return { status: 'planned', source: 'template', spec, markdown: describeBlueprint(spec) };
+  const plan = await planProject({ prompt, choice: projectType, title: 'Project blueprint',
+    propose: planner === 'ai' ? proposeWithConfiguredProvider : undefined });
+  return { status: 'planned', ...plan, markdown: describeBlueprint(plan.spec) };
 }
 
 /**
@@ -54,14 +57,15 @@ async function handlePlanProject(params) {
  * Delegates to existing ProjectBuilderAgent
  */
 async function handleGenerateProject(params, mcpServer) {
-  const { prompt, projectPath, projectType = 'auto', blueprint } = params || {};
+  const { prompt, projectPath, projectType = 'auto', blueprint, planner } = params || {};
   if ((!blueprint && typeof prompt !== 'string') || typeof projectPath !== 'string' || typeof projectType !== 'string') {
     throw new Error('Provide a project description or blueprint, absolute destination, and supported project type.');
   }
   const savedSpec = blueprint && require('../builder/projectSpec').restoreSpec(blueprint);
+  if (planner !== undefined && !['template', 'ai'].includes(planner)) throw new Error('Choose the local or AI blueprint planner.');
   if (savedSpec && projectType !== 'auto' && projectType !== savedSpec.stack) throw new Error('The blueprint and requested stack disagree.');
   const { runBuilder } = require('../builder/vscodeBuilder');
-  return await runBuilder({ prompt, projectPath, choice: projectType, ...(savedSpec ? { savedSpec } : {}) }, (phase, percent) => {
+  return await runBuilder({ prompt, projectPath, choice: projectType, ...(planner ? { planner } : {}), ...(savedSpec ? { savedSpec } : {}) }, (phase, percent) => {
     mcpServer.emit('tool_progress', { tool: 'generate_project', phase, percent });
   });
 }
@@ -101,7 +105,11 @@ async function handleInstallComponents(params, mcpServer) {
 async function handleDiscoverComponents(params) {
   const { registry = 'all', category } = params || {};
   const { listBundled } = require('../registry/bundledComponents');
-  if (registry === 'codesentinel') return listBundled(category);
+  const { searchDesignBlocks } = require('../registry/designBlocks');
+  const bundled = listBundled(category);
+  const designs = searchDesignBlocks('', { slot: category, limit: 100 });
+  const local = { ...bundled, totalComponents: bundled.totalComponents + designs.length, components: [...bundled.components, ...designs] };
+  if (registry === 'codesentinel') return local;
   
   logger.info(`Discovering components from registry: ${registry}`);
   
@@ -111,7 +119,7 @@ async function handleDiscoverComponents(params) {
     
     if (registry === 'all') {
       // Fetch from all registries
-      const allComponents = { codesentinel: listBundled(category) };
+      const allComponents = { codesentinel: local };
       
       for (const reg of AVAILABLE_REGISTRIES) {
         if (!reg.supported) continue;
@@ -234,7 +242,7 @@ async function handleGenerateTests(params, mcpServer) {
  * Semantic search for components driven by UniversalRegistry
  */
 async function handleSearchComponents(params) {
-  const { query, style_preference = 'neutral' } = params;
+  const { query, style_preference = 'neutral', builder_only = false, slot } = params || {};
 
   if (typeof query !== 'string' || !query.trim() || query.length > 200) {
     throw new Error('Provide a component search of up to 200 characters.');
@@ -245,12 +253,21 @@ async function handleSearchComponents(params) {
   try {
     const { UniversalRegistry } = require('../registry/registryIndex');
     
-    // UniversalRegistry is now the singleton instance
-    const external = await UniversalRegistry.findBestMatch(query, style_preference);
+    const { searchDesignBlocks, searchDesignReferences, slots } = require('../registry/designBlocks');
+    if (slot !== undefined && !slots.includes(slot)) throw new Error('Choose a valid builder component slot.');
+    const builderMatches = searchDesignBlocks(query, { style: style_preference, slot });
+    const external = builder_only || slot ? [] : await UniversalRegistry.findBestMatch(query, style_preference);
+    const references = builder_only || slot ? [] : searchDesignReferences(query, style_preference);
     const { listBundled } = require('../registry/bundledComponents');
     const term = query.toLowerCase().trim();
-    const bundled = listBundled().components.filter(item => item.name === term).map(item => ({ ...item, registry: 'codesentinel', score: 1 }));
-    const results = [...bundled, ...external];
+    const bundled = builder_only || slot ? [] :
+      listBundled().components.filter(item => item.name === term).map(item => ({ ...item, registry: 'codesentinel', score: 1 }));
+    const matches = new Map();
+    for (const item of [...bundled, ...builderMatches, ...references, ...external]) {
+      const id = `${item.registry}/${item.name}`;
+      if (!matches.has(id)) matches.set(id, item);
+    }
+    const results = [...matches.values()];
     
     // Limit results to top 10 to keep context manageable
     const topResults = results.slice(0, 10).map(r => ({
@@ -260,7 +277,10 @@ async function handleSearchComponents(params) {
       description: r.description,
       tags: r.tags,
       useCase: r.useCase,
-      installation: r.registry === 'codesentinel' ? 'bundled' : 'review-upstream'
+      ...(r.slot ? { slot: r.slot, columns: r.columns } : {}),
+      ...(r.url ? { url: r.url } : {}),
+      ...(r.license ? { license: r.license } : {}),
+      installation: r.installation || 'review-upstream'
     }));
 
     return {

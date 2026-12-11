@@ -12,7 +12,8 @@ async function handleResourceRead(uri) {
   logger.info(`Reading resource: ${uri}`);
   
   try {
-    const blueprint = require('../builder/blueprintContext').resources[uri];
+    const resources = require('../builder/blueprintContext').resources;
+    const blueprint = Object.hasOwn(resources, uri) && resources[uri];
     if (blueprint) return { contents: [{ uri, mimeType: 'application/json', text: JSON.stringify(blueprint, null, 2) }] };
     // Route based on URI prefix
     if (uri.startsWith('codesentinel://design-system/')) {

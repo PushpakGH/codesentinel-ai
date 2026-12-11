@@ -217,13 +217,14 @@ class MCPServer extends EventEmitter {
         tools: [
           {
             name: 'plan_project',
-            description: 'Preview a local project blueprint, including layout, routes, backend collections, and acceptance checks.',
-            annotations: { readOnlyHint: true, idempotentHint: true },
+            description: 'Preview routes, design, registry components, and backend collections. The optional AI planner makes one request to the configured provider.',
+            annotations: { readOnlyHint: true, openWorldHint: true },
             inputSchema: {
               type: 'object',
               properties: {
                 prompt: { type: 'string', maxLength: 6000 },
-                projectType: { type: 'string', enum: ['nextjs', 'vite-react', 'mern', 'auto'] }
+                projectType: { type: 'string', enum: ['nextjs', 'vite-react', 'mern', 'auto'] },
+                planner: { type: 'string', enum: ['template', 'ai'], default: 'template' }
               },
               required: ['prompt']
             }
@@ -247,6 +248,7 @@ class MCPServer extends EventEmitter {
                   type: 'object',
                   description: 'A versioned blueprint such as spec from plan_project. This preserves the previewed plan for approval.'
                 },
+                planner: { type: 'string', enum: ['template', 'ai'], description: 'Planner to use when no reviewed blueprint is provided.' },
                 projectType: {
                   type: 'string',
                   enum: ['nextjs', 'vite-react', 'mern', 'auto'],
@@ -377,7 +379,7 @@ class MCPServer extends EventEmitter {
           },
           {
             name: 'search_components',
-            description: 'Semantically search for UI components across all registries (Shadcn, MagicUI, Aceternity, Motion Primitives). Uses intelligent ranking.',
+            description: 'Find build-ready compositions and upstream UI components. Use builder_only or slot to search components that the Project Builder can render.',
             inputSchema: {
               type: 'object',
               properties: {
@@ -385,6 +387,8 @@ class MCPServer extends EventEmitter {
                   type: 'string',
                   description: 'Search query (e.g. "animated hero section", "minimal button").',
                 },
+                builder_only: { type: 'boolean', default: false },
+                slot: { type: 'string', enum: ['hero', 'features', 'steps', 'faq', 'metrics', 'composition'] },
                 style_preference: {
                   type: 'string',
                   enum: ['minimal', 'animated', 'creative', 'corporate', 'neutral'],

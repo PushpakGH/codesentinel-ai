@@ -157,6 +157,12 @@ All commands are available via the Command Palette (`Ctrl+Shift+P` / `Cmd+Shift+
 
 The Project Builder creates full-stack applications from natural language descriptions.
 
+**Local blueprint** spends zero API credits. **AI blueprint and design** sends one planning request to the configured provider. The planner gets component recommendations ranked by the project description and chooses blocks for each page. It can also compose new sections from nested groups, copy, disclosures, internal links, and live MongoDB counts. Design choices include palette, custom accent, typography, spacing, navigation, corner radius, and motion. A failed or invalid response presents a clearly labeled local blueprint.
+
+At approval, choose **Review Design** to see a visual preview and change the page, hero, section components, grid columns, records layout, or theme before writing files. If you chose AI planning, **Ask AI to revise the design** sends one separate request using your feedback and preserves the project’s routes and data schema. **Review Blueprint** lets you edit the full validated plan. `codeSentinel.projectBuilderUseAI` sets the preferred planning mode.
+
+MCP `plan_project` defaults to a local blueprint and accepts `planner: "ai"` for the configured provider. Pass its `spec` to `generate_project` as `blueprint` to build that plan after VS Code approval. Use `search_components` with `builder_only: true` to search the build-ready blocks. The shared catalog is available at `codesentinel://builder/component-catalog`, with design guidance and vetted upstream references. Bundled blocks ship with the generated app. External catalog entries provide source and setup references for separate installation.
+
 **Example Workflow:**
 
 1. **Start Command**

@@ -1,3 +1,6 @@
+const { blocks, palettes, fontChoices, spacingChoices, radiusChoices, navigationChoices, motionChoices,
+  searchDesignReferences } = require('../registry/designBlocks');
+
 const layouts = {
   editorial: { purpose: 'Portfolio, publication, or other content-led public site', composition: 'Editorial hierarchy, wide hero, readable article widths' },
   studio: { purpose: 'Creative studio, launch, or product site', composition: 'Split hero, high-contrast surfaces, flexible feature grid' },
@@ -8,7 +11,11 @@ const sections = {
   features: { purpose: 'Explain concrete features or services', shape: { type: 'features', heading: 'What you can do', items: [{ title: 'Plan the work', body: 'See priorities for the next milestone.' }] } },
   steps: { purpose: 'Explain a real workflow in its natural order', shape: { type: 'steps', heading: 'How it works', items: [{ title: 'Create a project', body: 'Give it a clear name and owner.' }] } },
   faq: { purpose: 'Answer actual questions with keyboard-accessible disclosure', shape: { type: 'faq', heading: 'Questions', items: [{ title: 'Where is work saved?', body: 'Records are stored in MongoDB.' }] } },
-  metrics: { purpose: 'Read real MongoDB counts for selected collections', shape: { type: 'metrics', heading: 'Current activity', collections: ['projects'] } }
+  metrics: { purpose: 'Read real MongoDB counts for selected collections', shape: { type: 'metrics', heading: 'Current activity', collections: ['projects'] } },
+  composition: { purpose: 'Compose a project-specific section with grouped content, actions, disclosures and real data.',
+    shape: { type: 'composition', heading: 'Plan your visit', component: 'canvas-grid', columns: 2,
+      nodes: [{ kind: 'group', treatment: 'panel', children: [{ kind: 'copy', title: 'Start here', body: 'Check what is open before you visit.' }] },
+        { kind: 'link', title: 'View the schedule', route: '/schedule' }] } }
 };
 
 const guidance = {
@@ -22,6 +29,8 @@ const guidance = {
 const external = [
   { name: 'shadcn/ui', role: 'Review component source and repository-specific installation instructions.', url: 'https://ui.shadcn.com/docs/mcp' },
   { name: 'Radix Primitives', role: 'Inspect accessible interaction patterns for dialogs, menus, and disclosures.', url: 'https://www.radix-ui.com/primitives/docs/overview/introduction' },
+  { name: 'shadcn/ui Blocks', role: 'Browse MIT-licensed compositions that can be adapted to the project’s own design tokens.', url: 'https://ui.shadcn.com/blocks' },
+  { name: 'React Aria', role: 'Reference keyboard behavior and accessible interaction patterns for complex components.', url: 'https://react-spectrum.adobe.com/react-aria/' },
   { name: 'Playwright', role: 'Run the generated journey in a browser and verify interaction and responsiveness.', url: 'https://playwright.dev/docs/intro' }
 ];
 
@@ -38,21 +47,42 @@ const string = { type: 'string' };
 const array = items => ({ type: 'array', items });
 const object = (properties, required = Object.keys(properties)) => ({ type: 'object', additionalProperties: false, properties, required });
 const choice = values => ({ type: 'string', enum: Object.keys(values) });
+const options = values => ({ type: 'string', enum: values });
+const integer = { type: 'integer', minimum: 2, maximum: 4 };
 const content = object({ title: string, body: string });
-const sectionSchema = object({ type: choice(sections), heading: string, items: array(content), collections: array(string) }, ['type', 'heading']);
+const layoutNode = depth => object({
+  kind: options(depth ? ['group', 'copy', 'link', 'disclosure', 'count'] : ['copy', 'link', 'disclosure', 'count']),
+  title: string, body: string, route: string, collection: string, treatment: options(['plain', 'panel', 'accent']),
+  ...(depth ? { columns: integer, children: array(layoutNode(depth - 1)) } : {})
+}, ['kind']);
+const sectionSchema = object({ type: choice(sections), heading: string, component: choice(blocks), columns: integer,
+  items: array(content), collections: array(string), nodes: array(layoutNode(2)) }, ['type', 'heading']);
+const designSchema = object({ palette: choice(palettes), typography: options(fontChoices), spacing: options(spacingChoices),
+  radius: options(radiusChoices), navigation: options(navigationChoices), motion: options(motionChoices), accent: string, rationale: string },
+['palette', 'typography', 'spacing', 'radius', 'navigation', 'motion']);
 const fieldSchema = object({ key: string, label: string, type: choice(fieldExamples), options: array(string), collection: string }, ['key', 'label', 'type']);
 const responseSchema = object({
   title: string,
   description: string,
   layout: choice(layouts),
+  design: designSchema,
   pages: array(object({ route: string, label: string, heading: string, body: string, sections: array(sectionSchema),
+    hero: options(Object.keys(blocks).filter(id => blocks[id].slot === 'hero')), eyebrow: string,
     action: object({ route: string, label: string }) }, ['route', 'label', 'heading', 'body', 'sections'])),
   entities: array(object({ slug: string, label: string, view: { type: 'string', enum: ['cards', 'table'] }, fields: array(fieldSchema) }))
-});
+}, ['title', 'description', 'pages', 'entities']);
+
+const designGuidance = {
+  direction: 'Design for the audience and task. Choose a palette, typography, spacing, navigation, corner radius and restrained motion as a coherent direction. Vary hero and section components per page. Explain the visual choice briefly in design.rationale. Use accent only for an intentional, high-contrast six-digit hex color.',
+  composition: 'Choose registry components by slot and purpose. When the standard sections do not fit a page, make a composition section from grouped copy, internal actions, disclosures and live record counts. Nest groups for different layouts. Use counts only for actual collections, and routes only for approved pages or record lists. Set columns from 2 to 4 when columns improve scanning.',
+  quality: 'Keep keyboard focus visible, make navigation wrap on small screens, and let the app respect reduced motion. Add labels only when they convey information. Do not invent results, organizations, customer quotes, or product claims.'
+};
 
 const resources = {
-  'codesentinel://builder/design-patterns': { name: 'Builder design patterns', layouts, sections, external },
+  'codesentinel://builder/design-patterns': { name: 'Builder design patterns', layouts, sections, external, designGuidance },
+  'codesentinel://builder/component-catalog': { name: 'Build-ready component catalog', blocks, palettes, schema: designSchema,
+    references: external, upstreamComponents: searchDesignReferences('') },
   'codesentinel://builder/sdlc': { name: 'Builder SDLC and release checks', ...guidance, fieldExamples }
 };
 
-module.exports = { layouts, sections, fieldExamples, guidance, resources, responseSchema };
+module.exports = { layouts, sections, fieldExamples, guidance, designGuidance, resources, responseSchema };

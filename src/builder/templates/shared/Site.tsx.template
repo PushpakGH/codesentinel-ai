@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { project, type Section } from './model';
+import { project, type LayoutNode, type Section } from './model';
 import Records, { request } from './Records';
 
 function Metrics({ section }: { section: Extract<Section, { type: 'metrics' }> }) {
@@ -18,7 +18,7 @@ function Metrics({ section }: { section: Extract<Section, { type: 'metrics' }> }
     return () => controller.abort();
   }, [section, attempt]);
 
-  return <section className="content-section">
+  return <section className="content-section" data-component={section.component} data-columns={section.columns}>
     <div className="section-heading"><h2>{section.heading}</h2>{error && <button className="secondary" onClick={() => setAttempt(current => current + 1)}>Retry counts</button>}</div>
     {error && <p role="alert">Data is unavailable. Check the database connection.</p>}
     <div className="metric-grid">
@@ -30,11 +30,41 @@ function Metrics({ section }: { section: Extract<Section, { type: 'metrics' }> }
   </section>;
 }
 
+function CollectionCount({ label, slug }: { label: string; slug: string }) {
+  const [count, setCount] = useState<number | null>();
+  useEffect(() => {
+    const controller = new AbortController();
+    void request<{ count: number }>(`/api/${slug}?summary=1`, { signal: controller.signal })
+      .then(value => setCount(value.count), () => { if (!controller.signal.aborted) setCount(null); });
+    return () => controller.abort();
+  }, [slug]);
+  return <a className="metric" href={`/${slug}`}>
+    <strong>{count === null ? '—' : count ?? '…'}</strong><span>{label}</span>
+    {count === null && <small>Count unavailable</small>}
+  </a>;
+}
+
+function CompositionNode({ node }: { node: LayoutNode }) {
+  if (node.kind === 'group') return <div className="layout-block" data-treatment={node.treatment}>
+    {node.title && <h3>{node.title}</h3>}
+    <div className="node-group" data-columns={node.columns}>{node.children.map((child, index) => <CompositionNode key={index} node={child} />)}</div>
+  </div>;
+  if (node.kind === 'disclosure') return <details className="layout-block" data-treatment={node.treatment}>
+    <summary>{node.title}</summary><p>{node.body}</p>
+  </details>;
+  return <div className="layout-block" data-treatment={node.treatment}>
+    {node.kind === 'link' ? <a className="button" href={node.route}>{node.title}</a> :
+      node.kind === 'count' ? <CollectionCount label={node.title} slug={node.collection} /> :
+        <><h3>{node.title}</h3><p>{node.body}</p></>}
+  </div>;
+}
+
 function PageSection({ section }: { section: Section }) {
   if (section.type === 'metrics') return <Metrics section={section} />;
-  return <section className={`content-section section-${section.type}`}>
+  return <section className={`content-section section-${section.type}`} data-component={section.component} data-columns={section.columns}>
     <h2>{section.heading}</h2>
-    {section.type === 'faq' ? <div className="disclosures">{section.items.map((item, index) => <details key={index}>
+    {section.type === 'composition' ? <div className="composition">{section.nodes.map((node, index) => <CompositionNode key={index} node={node} />)}</div> :
+      section.type === 'faq' ? <div className="disclosures">{section.items.map((item, index) => <details key={index}>
       <summary>{item.title}</summary><p>{item.body}</p>
     </details>)}</div> : section.type === 'steps' ? <ol className="step-list">{section.items.map((item, index) => <li key={index}>
       <h3>{item.title}</h3><p>{item.body}</p>
@@ -51,7 +81,7 @@ export default function Site({ route }: { route: string }) {
   const action = page?.action || (page?.route === '/' && mainEntity ? {
     label: project.entities.length === 1 ? 'Manage records' : `View ${mainEntity.label.toLowerCase()} records`, route: `/${mainEntity.slug}`
   } : null);
-  return <div className="site" data-layout={project.layout}>
+  return <div className="site" data-nav={project.design.navigation} data-motion={project.design.motion}>
     <a className="skip" href="#main">Skip to content</a>
     <header className="site-header"><div className="shell header-inner">
       <a className="identity" href="/">{project.title}</a>
@@ -63,12 +93,14 @@ export default function Site({ route }: { route: string }) {
     </div></header>
     <main id="main" tabIndex={-1} className="shell">
       {entity ? <><div className="page-intro"><h1>{entity.label} records</h1></div><Records key={entity.slug} entity={entity} /></>
-        : <><section className="page-intro" data-hero={route === '/' || undefined}>
-          <div className="intro-copy"><h1>{page?.heading || 'Page not found'}</h1>
+        : <><section className="page-intro" data-component={page?.hero}>
+          <div className="intro-copy">{page?.eyebrow && <p className="eyebrow">{page.eyebrow}</p>}
+            <h1>{page?.heading || 'Page not found'}</h1>
             {page && <p>{page.body}</p>}
             {action && <a className="button" href={action.route}>{action.label}</a>}
             {!page && <a className="button" href="/">Return to overview</a>}
           </div>
+          {page?.hero === 'split-canvas' && <div className="hero-canvas" aria-hidden="true"><span /><span /><span /></div>}
         </section>
           {page?.sections.map((section, index) => <PageSection section={section} key={index} />)}
         </>}

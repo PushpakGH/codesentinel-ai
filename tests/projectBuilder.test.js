@@ -4,6 +4,7 @@ const path = require('node:path');
 const { buildProject } = require('../src/builder/buildProject');
 const { planProject, selectStack, restoreSpec } = require('../src/builder/projectSpec');
 const { describeApi } = require('../src/builder/blueprintArtifacts');
+const { renderDesignPreview } = require('../src/builder/designPreview');
 const { installBundled } = require('../src/registry/bundledComponents');
 
 let root;
@@ -32,6 +33,60 @@ test('sends the actual request to the single optional planner and keeps its data
   expect(result.source).toBe('ai');
   expect(result.spec).toMatchObject({ title: 'Community workshop', stack: 'mern', entities: [{ slug: 'attendees' }] });
   expect(result.spec.files).toBeUndefined();
+});
+
+test('ranks project-specific components and writes the approved AI composition and styling', async () => {
+  const projectPath = path.join(root, 'museum');
+  const propose = jest.fn(async input => {
+    const { example, designCatalog } = JSON.parse(input);
+    expect(designCatalog.hero[0].id).toBe('split-canvas');
+    expect(designCatalog.metrics).toBeUndefined();
+    example.design = { ...example.design, palette: 'cobalt', accent: '#17398a', typography: 'technical' };
+    example.pages[0].hero = 'split-canvas';
+    example.pages[0].sections.push({ type: 'composition', heading: 'Plan a visit', columns: 3, nodes: [
+      { kind: 'group', title: 'Before you arrive', treatment: 'accent', children: [
+        { kind: 'disclosure', title: 'Where should I start?', body: 'See what is on view.' },
+        { kind: 'link', title: 'Visit details', route: '/about' }
+      ] }
+    ] });
+    return JSON.stringify(example);
+  });
+  const approve = jest.fn(async ({ spec }) => {
+    expect(spec.pages[0].hero).toBe('split-canvas');
+    expect(spec.pages[0].sections[0]).toMatchObject({ component: 'canvas-grid', columns: 3 });
+    return { spec: { ...spec, design: { ...spec.design, navigation: 'rail' } } };
+  });
+  const result = await buildProject({ projectPath, prompt: 'Build a creative studio portfolio with an About page and museum exhibitions',
+    choice: 'vite-react', install: false }, { propose, approve });
+  expect(result).toMatchObject({ status: 'prepared', planSource: 'edited' });
+  expect(propose).toHaveBeenCalledTimes(1);
+  const spec = JSON.parse(await fs.readFile(path.join(projectPath, 'src/project.json'), 'utf8'));
+  expect(spec.design).toMatchObject({ accent: '#17398a', typography: 'technical', navigation: 'rail' });
+  expect(spec.pages[0].sections[0].nodes[0].children[1]).toMatchObject({ kind: 'link', route: '/about' });
+  expect(await fs.readFile(path.join(projectPath, 'src/site.css'), 'utf8')).toContain('--accent: #17398a');
+});
+
+test('rejects incompatible components, low-contrast colors and links outside the project', async () => {
+  const build = edit => planProject({ prompt: 'React Vite portfolio', title: 'Fixture', propose: async input => {
+    const { example } = JSON.parse(input);
+    edit(example);
+    return JSON.stringify(example);
+  } });
+  await expect(build(spec => { spec.design.accent = '#fff9f0'; })).resolves.toMatchObject({ source: 'template' });
+  await expect(build(spec => { spec.pages[0].hero = 'metric-strip'; })).resolves.toMatchObject({ source: 'template' });
+  await expect(build(spec => { spec.pages[0].sections.push({ type: 'composition', heading: 'Visit', nodes: [
+    { kind: 'link', title: 'External', route: 'https://example.test' }
+  ] }); })).resolves.toMatchObject({ source: 'template' });
+});
+
+test('renders a script-free design preview using escaped content and selected components', async () => {
+  const { spec } = await planProject({ prompt: 'Build a React Vite creative studio', title: 'Example' });
+  spec.pages[0].heading = '<iframe src="https://example.test">';
+  const preview = renderDesignPreview(spec, '/', '', 'fixture-nonce');
+  expect(preview).toContain("default-src 'none'; style-src 'nonce-fixture-nonce'");
+  expect(preview).toContain('data-component="split-canvas"');
+  expect(preview).toContain('&lt;iframe src=&quot;https://example.test&quot;&gt;');
+  expect(preview).not.toContain('<iframe');
 });
 
 test('uses a valid local plan when the model response has conflicting routes', async () => {

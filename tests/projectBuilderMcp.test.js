@@ -40,3 +40,15 @@ test('MCP publishes blueprint resources and can build the exact reviewed version
   await handleToolCall('generate_project', { blueprint: preview.spec, projectPath: '/new/studio' }, events);
   expect(runBuilder.mock.calls[0][0].savedSpec).toEqual(preview.spec);
 });
+
+test('MCP can search only components that render in Project Builder', async () => {
+  const result = await handleToolCall('search_components', { query: 'dashboard', builder_only: true, slot: 'hero' }, new EventEmitter());
+  expect(result.top_matches).toEqual([expect.objectContaining({
+    name: 'command-header', slot: 'hero', registry: 'codesentinel', installation: 'project-builder'
+  })]);
+  const resource = await handleResourceRead('codesentinel://builder/component-catalog');
+  const catalog = JSON.parse(resource.contents[0].text);
+  expect(catalog.blocks['command-header'].slot).toBe('hero');
+  expect(catalog.blocks['canvas-grid'].slot).toBe('composition');
+  expect(catalog.palettes.cobalt.label).toBe('Cobalt');
+});

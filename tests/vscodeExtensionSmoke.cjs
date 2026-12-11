@@ -14,11 +14,20 @@ async function run() {
   assert.ok(commands.includes('codeSentinel.localReview'));
   assert.ok(commands.includes('codeSentinel.reviewStaged'));
   const result = await global.mcpServer?.callTool('discover_components', { registry: 'codesentinel' });
-  assert.equal(result?.totalComponents, 3);
+  assert.ok(result?.components.some(component => component.name === 'canvas-grid' && component.installation === 'project-builder'));
   const preview = await global.mcpServer.callTool('plan_project', { prompt: 'Build a MERN studio for clients and projects' });
   assert.deepEqual(preview.spec.entities.map(entity => entity.slug), ['clients', 'projects']);
   const context = await global.mcpServer.readResource('codesentinel://builder/sdlc');
   assert.equal(JSON.parse(context.contents[0].text).version, 2);
+  const catalog = await global.mcpServer.readResource('codesentinel://builder/component-catalog');
+  assert.equal(JSON.parse(catalog.contents[0].text).blocks.poster.slot, 'hero');
+  const results = await global.mcpServer.callTool('search_components', { query: 'dashboard', builder_only: true, slot: 'hero' });
+  assert.equal(results.top_matches[0].name, 'command-header');
+  if (process.env.CODESENTINEL_DESIGN_LOCAL_RESULT) {
+    const planned = await global.mcpServer.callTool('plan_project', { projectType: 'vite-react', planner: 'ai', prompt:
+      'Create Paper Current, a React and Vite exhibition site for print and book artists. Design a dark editorial site with a poster hero on / and a short visitor resource at /about. Use a composition section with an internal link to /about.' });
+    await fs.writeFile(process.env.CODESENTINEL_DESIGN_LOCAL_RESULT, JSON.stringify(planned, null, 2));
+  }
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'codesentinel-vsix-'));
   try {
     const { buildProject } = require(path.join(extension.extensionPath, 'src/builder/buildProject'));
@@ -29,6 +38,7 @@ async function run() {
     await fs.access(path.join(projectPath, 'package-lock.json'));
     const api = JSON.parse(await fs.readFile(path.join(projectPath, 'docs', 'openapi.json'), 'utf8'));
     assert.ok(api.paths['/api/projects']);
+    assert.match(await fs.readFile(path.join(projectPath, 'apps/web/src/site.css'), 'utf8'), /--canvas: #f3f6ef/);
 
     const reviewed = await global.mcpServer.callTool('review_code', { code: 'const count = ;', language: 'javascript', mode: 'local' });
     assert.equal(reviewed.status, 'complete');

@@ -1,6 +1,6 @@
 const vscode = require('vscode');
 const { buildProject } = require('./buildProject');
-const { STACKS } = require('./projectSpec');
+const { STACKS, proposeWithConfiguredProvider } = require('./projectSpec');
 const { describeBlueprint } = require('./blueprintArtifacts');
 
 async function runBuilder(request, onProgress) {
@@ -18,13 +18,15 @@ async function runBuilder(request, onProgress) {
         signal: controller.signal,
         approve: async ({ spec, source, notice }, destination, willInstall) => {
           const details = [
-            destination, `${STACKS[spec.stack]} · ${spec.layout} · ${source === 'ai' ? 'AI blueprint' : 'Local blueprint'}`,
+            destination, `${STACKS[spec.stack]} · ${source === 'ai' ? 'AI blueprint' : 'Saved or local blueprint'}`,
+            `Design: ${spec.design.palette} palette · ${spec.design.typography} typography · ${spec.design.navigation} navigation`,
             `Pages: ${spec.pages.map(page => page.route).join(', ')}`,
             spec.entities.length ? `MongoDB collections: ${spec.entities.map(entity => entity.slug).join(', ')}` : 'Scope: informational pages',
             willInstall ? 'Install locked dependencies, check types, test contracts, build, and start the app for a local check.' : 'Write source files. Install and verification are disabled in settings.',
             notice
           ].filter(Boolean).join('\n');
-          const choice = await vscode.window.showInformationMessage(`Build ${spec.title}?`, { modal: true, detail: details }, 'Build Project', 'Review Blueprint');
+          const choice = await vscode.window.showInformationMessage(`Build ${spec.title}?`, { modal: true, detail: details }, 'Review Design', 'Review Blueprint', 'Build Project');
+          if (choice === 'Review Design') return require('./designReview').editDesign(spec, { signal: controller.signal, canRevise: useAI });
           if (choice !== 'Review Blueprint') return choice === 'Build Project';
           const preview = await vscode.workspace.openTextDocument({ language: 'markdown', content: describeBlueprint(spec) });
           await vscode.window.showTextDocument(preview, { preview: true });
@@ -38,9 +40,7 @@ async function runBuilder(request, onProgress) {
         },
         propose: useAI ? (context, options) => {
           progress.report({ message: 'Waiting for the configured AI provider' });
-          return require('../services/aiClient').generate(context, {
-            ...options, timeout: 90000, ollamaTimeout: 240000, allowFallback: false, quiet: true, json: true
-          });
+          return proposeWithConfiguredProvider(context, options);
         } : undefined,
         onProgress: (message, increment) => {
           progress.report({ message, increment });

@@ -37,7 +37,7 @@ async function generateProjectCommand() {
     if (!stack) return;
 
     const preferAI = vscode.workspace.getConfiguration('codeSentinel').get('projectBuilderUseAI', false);
-    const ai = { label: 'AI blueprint', description: 'One request to the configured Gemini or Ollama provider', id: 'ai' };
+    const ai = { label: 'AI blueprint and design', description: 'One request to the configured provider. Review or change the design before building.', id: 'ai' };
     const local = { label: 'Local blueprint', description: 'Uses the built-in patterns and spends zero API credits', id: 'template' };
     const planner = await vscode.window.showQuickPick(preferAI ? [ai, local] : [local, ai], { title: 'How should the project be planned?', ignoreFocusOut: true });
     if (!planner) return;

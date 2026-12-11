@@ -142,6 +142,9 @@ async function exerciseStudio(browser, fixture, mongoUri, root) {
     await page.goto(url);
     await page.getByRole('heading', { name: 'Fieldwork Studio', exact: true }).waitFor();
     await page.getByRole('link', { name: /0 Project records/ }).waitFor();
+    await page.getByRole('heading', { name: 'Studio launch desk', exact: true }).waitFor();
+    await page.getByRole('link', { name: 'Open project register', exact: true }).waitFor();
+    assert.equal(await page.locator('[data-component="canvas-grid"]').getAttribute('data-columns'), '3');
     await page.getByText('How do I track a project?', { exact: true }).click();
     await page.getByText('Record the work and choose a project phase.', { exact: true }).waitFor();
     await page.goto(`${url}/clients`);
@@ -211,22 +214,47 @@ async function main() {
       }), mongo);
       uri = `mongodb://127.0.0.1:${port}`;
     }
-    const cases = [['vite-react', 'vite-react', 'Build a React + Vite site with an About page'], ['nextjs', 'nextjs', 'Build a Next.js MongoDB inventory with an About page'],
+    const cases = [['vite-react', 'vite-react', 'Build a React + Vite site for a botanical festival with an About page'], ['nextjs', 'nextjs', 'Build a Next.js MongoDB inventory with an About page'],
       ['mern', 'mern', 'Build a MERN inventory with an About page'], ['events', 'mern', 'Build a MERN event check-in app'],
       ['studio', 'mern', 'Build Fieldwork Studio for clients and projects']];
-    const results = await Promise.all(cases.map(([name, choice, prompt]) => buildProject({ projectPath: path.join(root, name), choice, prompt }, {
-      approve: async () => true, onProgress: message => console.log(`${name}: ${message}`),
-      propose: name === 'studio' ? async input => {
+    const proposals = {
+      'vite-react': async input => {
+        const { example } = JSON.parse(input);
+        example.title = 'Glasshouse Weekend';
+        example.design = { ...example.design, palette: 'parchment', typography: 'editorial', navigation: 'top', spacing: 'spacious' };
+        const home = example.pages[0];
+        home.heading = 'Glasshouse Weekend';
+        home.hero = 'poster';
+        home.body = 'Step inside the glasshouses for plant workshops, evening walks, and a closer look at the plants that thrive under glass.';
+        home.sections.push({ type: 'features', component: 'bento', heading: 'Inside the glasshouse', items: [
+          { title: 'Evening walks', body: 'Follow the collection through the glasshouses after the doors close.' },
+          { title: 'Propagation workshop', body: 'Learn to take a cutting and care for it at home.' },
+          { title: 'Plant conversations', body: 'Talk to the gardeners about growing under glass.' }
+        ] });
+        return JSON.stringify(example);
+      },
+      studio: async input => {
         const { example } = JSON.parse(input);
         example.title = 'Fieldwork Studio';
         example.pages[0].heading = 'Fieldwork Studio';
         example.pages[0].body = 'A working space for client briefs, exhibition projects, and delivery milestones.';
-        example.layout = 'studio';
+        example.design = { ...example.design, palette: 'cobalt', typography: 'modern', spacing: 'balanced', navigation: 'rail' };
+        example.pages[0].hero = 'split-canvas';
         example.pages[0].sections.push({ type: 'faq', heading: 'Project questions', items: [
           { title: 'How do I track a project?', body: 'Record the work and choose a project phase.' }
+        ] }, { type: 'composition', component: 'canvas-grid', columns: 3, heading: 'Studio launch desk', nodes: [
+          { kind: 'group', treatment: 'accent', title: 'Start a brief', children: [
+            { kind: 'copy', title: 'Outline the exhibition', body: 'Capture deliverables and client needs together.' },
+            { kind: 'link', title: 'Open project register', route: '/projects' }
+          ] },
+          { kind: 'count', treatment: 'panel', collection: 'clients', title: 'Active clients' },
+          { kind: 'link', treatment: 'panel', title: 'Review client list', route: '/clients' }
         ] });
         return JSON.stringify(example);
-      } : undefined
+      }
+    };
+    const results = await Promise.all(cases.map(([name, choice, prompt]) => buildProject({ projectPath: path.join(root, name), choice, prompt }, {
+      approve: async () => true, onProgress: message => console.log(`${name}: ${message}`), propose: proposals[name]
     })));
     for (const result of results) assert.equal(result.status, 'verified', result.error);
     assert.equal(results[4].planSource, 'ai');
@@ -234,6 +262,13 @@ async function main() {
     const vite = await startApp(results[0], uri, 'unused', await freePort());
     const page = await browser.newPage();
     await page.goto(vite.url);
+    await page.getByRole('heading', { name: 'Glasshouse Weekend', exact: true }).waitFor();
+    assert.equal(await page.locator('[data-component="poster"]').count(), 1);
+    for (const [width, height] of [[390, 844], [768, 1024], [1440, 900]]) {
+      await page.setViewportSize({ width, height });
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
+      if (process.env.KEEP_BUILDER_FIXTURES) await page.screenshot({ path: path.join(root, `glasshouse-${width}.png`), fullPage: true });
+    }
     await page.getByRole('link', { name: 'About' }).click();
     await page.getByRole('heading', { name: 'About', exact: true }).waitFor();
     await assertRoute(page, vite.url);

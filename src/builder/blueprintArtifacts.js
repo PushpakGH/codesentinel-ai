@@ -6,10 +6,11 @@ function markdown(value) {
 
 function describeBlueprint(spec) {
   const lines = [`# ${markdown(spec.title)}`, '', markdown(spec.description), '', `Stack: ${STACKS[spec.stack]}`,
-    `Layout: ${spec.layout}`, '', '## Routes', ''];
+    `Design: ${spec.design.palette} palette, ${spec.design.typography} typography, ${spec.design.spacing} spacing, ${spec.design.navigation} navigation`,
+    ...(spec.design.rationale ? [markdown(spec.design.rationale)] : []), '', '## Routes', ''];
   for (const page of spec.pages) {
-    lines.push(`- \`${page.route}\` — ${markdown(page.heading)}`);
-    for (const section of page.sections) lines.push(`  - ${markdown(section.heading)} (${section.type})`);
+    lines.push(`- \`${page.route}\` — ${markdown(page.heading)} (\`${page.hero}\`)`);
+    for (const section of page.sections) lines.push(`  - ${markdown(section.heading)} (\`${section.component}\`${section.columns ? `, ${section.columns} columns` : ''})`);
     if (page.action) lines.push(`  - ${markdown(page.action.label)} links to \`${page.action.route}\``);
   }
   for (const entity of spec.entities) lines.push(`- \`/${entity.slug}\` — ${markdown(entity.label)} management (${entity.view})`);

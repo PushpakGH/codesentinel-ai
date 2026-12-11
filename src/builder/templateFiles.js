@@ -3,6 +3,7 @@ const path = require('node:path');
 const { createHash } = require('node:crypto');
 const { STACKS } = require('./projectSpec');
 const { describeBlueprint, describeApi } = require('./blueprintArtifacts');
+const { designRules } = require('./designPlan');
 
 const templates = path.join(__dirname, 'templates');
 const workspaceManifests = ['apps/web/package.json', 'apps/api/package.json', 'packages/contracts/package.json'];
@@ -18,7 +19,6 @@ async function writeTemplate(destination, spec, projectPath) {
     'tsconfig.json': 'shared/tsconfig.json.template',
     [`${web}src/Site.tsx`]: 'shared/Site.tsx.template',
     [`${web}src/Records.tsx`]: 'shared/Records.tsx.template',
-    [`${web}src/site.css`]: 'shared/site.css.template',
     [model]: 'shared/model.ts.template'
   };
   if (flavor === 'next') {
@@ -47,6 +47,7 @@ async function writeTemplate(destination, spec, projectPath) {
 
   const databaseName = `codesentinel_${createHash('sha256').update(projectPath).digest('hex').slice(0, 14)}`;
   const outputs = {
+    [`${web}src/site.css`]: (await fs.readFile(path.join(templates, 'shared/site.css.template'), 'utf8')) + '\n' + designRules(spec.design),
     [`${modelDir}/project.json`]: JSON.stringify({ ...spec, databaseName }, null, 2) + '\n',
     'docs/blueprint.md': describeBlueprint(spec),
     'scripts/contract.test.mjs': (await fs.readFile(path.join(templates, 'shared/contract-test.mjs.template'), 'utf8')).replace('__MODEL_PATH__', `../${model}`),
