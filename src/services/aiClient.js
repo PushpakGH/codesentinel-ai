@@ -96,54 +96,45 @@ class AIClient {
       systemPrompt = '',
       maxTokens = configManager.getMaxTokens(),
       stream = configManager.isStreamingEnabled(),
-      onChunk = null
+      onChunk = null,
+      temperature = 0.7,
+      signal,
+      timeout,
+      json = false,
+      quiet = false,
+      allowFallback = true
     } = options;
-
     const provider = configManager.getModelProvider();
-    
-    try {
-      let response;
-
-      // Try primary provider
-      if (provider === 'gemini' || provider === 'auto') {
-        this._log('🚀 Attempting Gemini...', 'info');
-        response = await this._generateWithGemini(prompt, systemPrompt, maxTokens, stream, onChunk);
-        this.currentProvider = 'gemini';
-      } else if (provider === 'ollama') {
-        this._log('🤖 Using Ollama...', 'info');
-        response = await this._generateWithOllama(prompt, systemPrompt, maxTokens, stream, onChunk);
-        this.currentProvider = 'ollama';
-      }
-
-      const latency = Date.now() - startTime;
-      this._log(`✅ Response generated in ${latency}ms (Provider: ${this.currentProvider})`, 'info');
-      
+    const controller = new AbortController();
+    const cancel = () => controller.abort(signal.reason);
+    if (signal?.aborted) cancel();
+    else signal?.addEventListener('abort', cancel, { once: true });
+    const timer = timeout && setTimeout(() => controller.abort(new Error('AI request timed out.')), timeout);
+    let streamed = false;
+    const onData = onChunk && (chunk => { streamed = true; onChunk(chunk); });
+    const requestOptions = { temperature, json, signal: signal || timeout ? controller.signal : undefined };
+    const run = async selected => {
+      controller.signal.throwIfAborted();
+      const generate = selected === 'ollama' ? this._generateWithOllama : this._generateWithGemini;
+      const response = await generate.call(this, prompt, systemPrompt, maxTokens, stream, onData, requestOptions);
+      controller.signal.throwIfAborted();
+      this.currentProvider = selected;
+      if (!quiet) this._log(`Response generated in ${Date.now() - startTime}ms (${selected})`, 'info');
       return response;
-
-    } catch (error) {
-      this._log(`❌ Primary provider failed: ${error.message}`, 'error');
-
-      // Auto-fallback logic
-      if (provider === 'auto' && this.currentProvider !== 'ollama') {
-        this._log('🔄 Attempting Ollama fallback...', 'info');
-        
-        try {
-          const response = await this._generateWithOllama(prompt, systemPrompt, maxTokens, stream, onChunk);
-          this.currentProvider = 'ollama';
-          
-          const latency = Date.now() - startTime;
-          this._log(`✅ Fallback successful in ${latency}ms`, 'info');
-          
-          return response;
-        } catch (fallbackError) {
-          this._log(`❌ Fallback also failed: ${fallbackError.message}`, 'error');
-          throw new Error('Both Gemini and Ollama failed. Check configuration.');
-        }
+    };
+    try {
+      const primary = provider === 'ollama' || (provider === 'auto' && !allowFallback && !await configManager.getApiKey()) ? 'ollama' : 'gemini';
+      try { return await run(primary); }
+      catch (error) {
+        if (provider !== 'auto' || !allowFallback || primary === 'ollama' || streamed || controller.signal.aborted) throw error;
+        return await run('ollama');
       }
-
-      // No fallback available
-      ErrorHandler.handleApiError(error, 'AI Generation');
+    } catch (error) {
+      if (!quiet && !controller.signal.aborted) ErrorHandler.handleApiError(error, 'AI Generation');
       throw error;
+    } finally {
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', cancel);
     }
   }
 
@@ -151,7 +142,7 @@ class AIClient {
    * Generate response using Gemini
    * @private
    */
-  async _generateWithGemini(prompt, systemPrompt, maxTokens, stream, onChunk) {
+  async _generateWithGemini(prompt, systemPrompt, maxTokens, stream, onChunk, { temperature, signal, json }) {
     if (!this.geminiClient) {
       await this._initializeGemini();
     }
@@ -170,7 +161,8 @@ class AIClient {
 
     const generationConfig = {
       maxOutputTokens: maxTokens,
-      temperature: 0.7,
+      temperature,
+      ...(json ? { responseMimeType: 'application/json' } : {})
     };
 
     if (stream && onChunk) {
@@ -178,7 +170,7 @@ class AIClient {
       const result = await model.generateContentStream({
         contents: [{ role: 'user', parts: [{ text: prompt }] }],
         generationConfig
-      });
+      }, { signal });
 
       let fullText = '';
       for await (const chunk of result.stream) {
@@ -193,7 +185,7 @@ class AIClient {
       const result = await model.generateContent({
         contents: [{ role: 'user', parts: [{ text: prompt }] }],
         generationConfig
-      });
+      }, { signal });
 
       const response = result.response;
       return response.text();
@@ -204,12 +196,17 @@ class AIClient {
    * Generate response using Ollama
    * @private
    */
-  async _generateWithOllama(prompt, systemPrompt, maxTokens, stream, onChunk) {
-    if (!this.ollamaClient) {
+  async _generateWithOllama(prompt, systemPrompt, maxTokens, stream, onChunk, { temperature, signal, json }) {
+    let client = this.ollamaClient;
+    if (signal) {
+      const { endpoint } = configManager.getOllamaConfig();
+      client = new Ollama({ host: endpoint, fetch: (input, init) => fetch(input, { ...init, signal }) });
+    } else if (!client) {
       await this._initializeOllama();
+      client = this.ollamaClient;
     }
 
-    if (!this.ollamaClient) {
+    if (!client) {
       throw new Error('Ollama client not initialized (Is Ollama running?)');
     }
 
@@ -222,14 +219,12 @@ class AIClient {
 
     if (stream && onChunk) {
       // Streaming mode
-      const response = await this.ollamaClient.generate({
+      const response = await client.generate({
         model: model,
         prompt: fullPrompt,
         stream: true,
-        options: {
-          num_predict: maxTokens,
-          temperature: 0.7
-        }
+        ...(json ? { format: 'json' } : {}),
+        options: { num_predict: maxTokens, temperature }
       });
 
       let fullText = '';
@@ -242,14 +237,12 @@ class AIClient {
       return fullText;
     } else {
       // Non-streaming mode
-      const response = await this.ollamaClient.generate({
+      const response = await client.generate({
         model: model,
         prompt: fullPrompt,
         stream: false,
-        options: {
-          num_predict: maxTokens,
-          temperature: 0.7
-        }
+        ...(json ? { format: 'json' } : {}),
+        options: { num_predict: maxTokens, temperature }
       });
 
       return response.response;

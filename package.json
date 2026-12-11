@@ -1,7 +1,7 @@
 {
   "name": "codesentinel-ai",
   "displayName": "CodeSentinel AI - Multi-Agent Code Review",
-  "description": "Multi-agent AI code review with self-correction, security scanning, BYOK support, AI chat, and universal model compatibility",
+  "description": "AI-powered VS Code code review, chat, and project generation for Next.js, React + Vite, and MERN, with optional Gemini and Ollama planning.",
   "version": "1.0.8",
   "publisher": "PushpakBadgujar1",
   "icon": "media/icon.png",
@@ -356,8 +356,8 @@
         },
         "codeSentinel.geminiModel": {
           "type": "string",
-          "default": "gemini-2.0-flash-exp",
-          "markdownDescription": "**Gemini Model Name** (Free-form entry)\n\nPopular models:\n- `gemini-2.0-flash-exp` ⚡ Latest experimental\n- `gemini-1.5-flash` 🚀 Stable & fast\n- `gemini-1.5-pro` 🧠 Deep analysis\n- `gemini-2.5-flash` 🆕 Custom model",
+          "default": "gemini-3.5-flash-lite",
+          "markdownDescription": "Gemini model available to your Google AI Studio project. The default is `gemini-3.5-flash-lite`.",
           "order": 3
         },
         "codeSentinel.ollamaBaseUrl": {
@@ -430,6 +430,12 @@
           "markdownDescription": "**Auto-install Dependencies**\n\nAutomatically run `npm install` after project generation.",
           "order": 13
         },
+        "codeSentinel.projectBuilderUseAI": {
+          "type": "boolean",
+          "default": false,
+          "description": "Use the configured AI provider for one optional Project Builder planning request. Project templates work with this setting disabled.",
+          "order": 14
+        },
         "codeSentinel.chatHistoryLimit": {
           "type": "number",
           "default": 50,
@@ -457,6 +463,7 @@
     "watch": "echo 'Watching for changes...'",
     "lint": "eslint src --ext js",
     "test": "echo 'Tests not yet implemented'",
+    "test:builder:smoke": "node tests/smokeProjectBuilder.cjs",
     "package": "vsce package",
     "publish": "vsce publish"
   },

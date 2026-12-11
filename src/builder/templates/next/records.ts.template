@@ -1,0 +1,30 @@
+import { handleRecords } from '../../../../src/mongo';
+
+type Context = { params: Promise<{ collection: string; id?: string[] }> };
+
+async function records(request: Request, context: Context) {
+  const { collection, id = [] } = await context.params;
+  if (id.length > 1) return Response.json({ error: 'Route not found.' }, { status: 404 });
+  let body: unknown;
+  if (request.method === 'POST' || request.method === 'PATCH') {
+    const reader = request.body?.getReader();
+    const chunks: Uint8Array[] = [];
+    let size = 0;
+    try {
+      if (!reader) throw new Error('Missing body');
+      for (let chunk = await reader.read(); !chunk.done; chunk = await reader.read()) {
+        size += chunk.value.byteLength;
+        if (size > 16384) {
+          await reader.cancel();
+          return Response.json({ error: 'Request is too large.' }, { status: 413 });
+        }
+        chunks.push(chunk.value);
+      }
+      body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+    } catch { return Response.json({ error: 'Invalid JSON body.' }, { status: 400 }); }
+  }
+  const result = await handleRecords(request.method, collection, id[0], body);
+  return result.status === 204 ? new Response(null, { status: 204 }) : Response.json(result.body, { status: result.status });
+}
+
+export { records as GET, records as POST, records as PATCH, records as DELETE };

@@ -1,0 +1,68 @@
+import { MongoClient, ObjectId, type WithId } from 'mongodb';
+import { project, parseValues, type Values } from './model.ts';
+
+type Stored = { values: Values; createdAt: string; updatedAt: string };
+type Result = { status: number; body: unknown };
+let connection: Promise<MongoClient> | undefined;
+
+async function getCollection() {
+  if (!connection) {
+    const client = new MongoClient(process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017', { serverSelectionTimeoutMS: 2000 });
+    connection = client.connect().catch(async error => {
+      connection = undefined;
+      await client.close().catch(() => {});
+      throw error;
+    });
+  }
+  const client = await connection;
+  return client.db(process.env.MONGODB_DATABASE || project.databaseName).collection<Stored>(project.entity!.slug);
+}
+
+export async function closeDatabase() {
+  if (connection) await (await connection).close();
+  connection = undefined;
+}
+
+function toEntry(document: WithId<Stored>) {
+  const { _id, ...entry } = document;
+  return { id: _id.toHexString(), ...entry };
+}
+
+const missing = { status: 404, body: { error: 'Record not found.' } };
+
+export async function handleRecords(method: string, slug: string, id?: string, body?: unknown): Promise<Result> {
+  if (!project.entity || slug !== project.entity.slug) return missing;
+  if (!['GET', 'POST', 'PATCH', 'DELETE'].includes(method) || (method === 'POST' && id) ||
+      (['PATCH', 'DELETE'].includes(method) && !id)) {
+    return { status: 405, body: { error: 'Method unavailable for this route.' } };
+  }
+  if (id && !/^[a-f\d]{24}$/i.test(id)) return { status: 400, body: { error: 'Invalid record ID.' } };
+  const values = method === 'POST' || method === 'PATCH' ? parseValues(body, method === 'PATCH') : undefined;
+  if (values === null) return { status: 400, body: { error: 'Check the record fields and try again.' } };
+  const filter = { _id: id ? new ObjectId(id) : undefined };
+  try {
+    const collection = await getCollection();
+    if (method === 'GET' && !id) {
+      const records = await collection.find().sort({ createdAt: -1, _id: -1 }).limit(200).toArray();
+      return { status: 200, body: records.map(toEntry) };
+    }
+    if (method === 'GET') {
+      const record = await collection.findOne(filter);
+      return record ? { status: 200, body: toEntry(record) } : missing;
+    }
+    if (method === 'POST') {
+      const timestamp = new Date().toISOString();
+      const document = { values: values!, createdAt: timestamp, updatedAt: timestamp };
+      const result = await collection.insertOne(document);
+      return { status: 201, body: toEntry({ _id: result.insertedId, ...document }) };
+    }
+    if (method === 'PATCH') {
+      const fields = Object.fromEntries(Object.entries(values!).map(([key, value]) => [`values.${key}`, value]));
+      const record = await collection.findOneAndUpdate(filter, { $set: { ...fields, updatedAt: new Date().toISOString() } }, { returnDocument: 'after' });
+      return record ? { status: 200, body: toEntry(record) } : missing;
+    }
+    return (await collection.deleteOne(filter)).deletedCount ? { status: 204, body: null } : missing;
+  } catch {
+    return { status: 503, body: { error: 'MongoDB is unavailable. Check the connection and try again.' } };
+  }
+}

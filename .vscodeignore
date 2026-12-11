@@ -11,3 +11,6 @@ tsconfig.json
 **/node_modules/**/*.md
 **/node_modules/**/.npmignore
 .env
+docs/**
+.github/**
+CodeSentinel_AI_Presentation.pptx

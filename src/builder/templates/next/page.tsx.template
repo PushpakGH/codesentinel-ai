@@ -1,0 +1,10 @@
+import { notFound } from 'next/navigation';
+import Site from '../../src/Site';
+import { project } from '../../src/model';
+
+export default async function Page({ params }: { params: Promise<{ slug?: string[] }> }) {
+  const { slug = [] } = await params;
+  const route = `/${slug.join('/')}`;
+  if (!project.pages.some(page => page.route === route) && route !== `/${project.entity?.slug}`) notFound();
+  return <Site route={route} />;
+}

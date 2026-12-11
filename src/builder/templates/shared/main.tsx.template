@@ -1,0 +1,8 @@
+import { createRoot } from 'react-dom/client';
+import Site from './Site';
+import { project } from './model';
+import './site.css';
+
+document.title = project.title;
+const route = window.location.pathname.replace(/\/$/, '') || '/';
+createRoot(document.getElementById('root')!).render(<Site route={route} />);

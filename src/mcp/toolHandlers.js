@@ -44,127 +44,52 @@ async function handleToolCall(toolName, params, mcpServer) {
  * Delegates to existing ProjectBuilderAgent
  */
 async function handleGenerateProject(params, mcpServer) {
-  const { prompt, projectPath, projectType } = params;
-  
-  if (!prompt || !projectPath) {
-    throw new Error('Missing required parameters: prompt and projectPath');
+  const { prompt, projectPath, projectType = 'auto' } = params || {};
+  if (typeof prompt !== 'string' || typeof projectPath !== 'string' || typeof projectType !== 'string') {
+    throw new Error('Provide a project description, absolute destination, and supported project type.');
   }
-
-  logger.info(`Generating project at: ${projectPath}`);
-  
-  // Emit progress events
-  mcpServer.emit('tool_progress', {
-    tool: 'generate_project',
-    phase: 'initializing',
-    percent: 0
+  const { runBuilder } = require('../builder/vscodeBuilder');
+  return await runBuilder({ prompt, projectPath, choice: projectType }, (phase, percent) => {
+    mcpServer.emit('tool_progress', { tool: 'generate_project', phase, percent });
   });
-
-  try {
-    // Use existing ProjectBuilderAgent
-    const ProjectBuilderAgent = require('../agents/projectBuilder');
-    const builder = new ProjectBuilderAgent();
-    
-    // Execute project generation with progress forwarding
-    const result = await builder.buildProject(prompt, projectPath, {
-      onProgress: (phase, percent) => {
-        mcpServer.emit('tool_progress', {
-          tool: 'generate_project',
-          phase,
-          percent
-        });
-      }
-    });
-    
-    if (!result.success) {
-      throw new Error(result.error || result.reason || 'Project generation failed');
-    }
-
-    const analysis = result.projectAnalysis || {};
-    const nextSteps = [`cd ${projectPath}`];
-    const config = vscode.workspace.getConfiguration('codeSentinel');
-    if (!config.get('autoInstallDependencies', true)) {
-      nextSteps.push('npm install');
-    }
-    nextSteps.push('npm run dev');
-
-    // Return structured result aligned with buildProject return shape
-    return {
-      success: true,
-      projectPath: projectPath,
-      projectType: analysis.projectType || projectType || 'nextjs',
-      generatedFiles: result.generatedPages?.length || result.stats?.pages || 0,
-      generatedPages: result.generatedPages || [],
-      installedComponents: result.installedComponents || {},
-      techStack: {
-        framework: analysis.projectType === 'vite' ? 'vite' : 'nextjs',
-        language: analysis.language || 'typescript'
-      },
-      validation: result.validation,
-      stats: result.stats,
-      message: `✅ Project generated successfully at ${projectPath}`,
-      nextSteps
-    };
-    
-  } catch (error) {
-    logger.error('generate_project failed:', error);
-    throw new Error(`Project generation failed: ${error.message}`);
-  }
 }
 
 /**
  * Tool: install_components
  */
 async function handleInstallComponents(params, mcpServer) {
-  const { registry, components, projectPath } = params;
-  
-  if (!registry || !components || !projectPath) {
-    throw new Error('Missing required parameters: registry, components, projectPath');
+  const { registry, components, projectPath } = params || {};
+  if (!vscode.workspace.isTrusted) throw new Error('Trust the workspace before installing components.');
+  if (typeof registry !== 'string' || !Array.isArray(components) || !components.length || components.length > 25 ||
+      components.some(name => typeof name !== 'string' || !/^[a-z0-9][a-z0-9-]{0,79}$/i.test(name)) || typeof projectPath !== 'string') {
+    throw new Error('Provide a registry, up to 25 component names, and a project path.');
   }
-
-  logger.info(`Installing ${components.length} components from ${registry}`);
-  
-  mcpServer.emit('tool_progress', {
-    tool: 'install_components',
-    phase: 'installing',
-    percent: 0
-  });
-
-  try {
-    const registryTools = require('../registry/registryTools');
-    
-    const result = await registryTools.installComponents(
-      registry,
-      components,
-      projectPath
-    );
-    
-    mcpServer.emit('tool_progress', {
-      tool: 'install_components',
-      phase: 'complete',
-      percent: 100
-    });
-
-    return {
-      success: result.successCount > 0,
-      installed: result.installed || [],
-      failed: result.failed || [],
-      successCount: result.successCount || 0,
-      failCount: result.failCount || 0,
-      registry: registry,
-      message: `✅ Installed ${result.successCount}/${components.length} components from ${registry}`
-    };
-    
-  } catch (error) {
-    logger.error('install_components failed:', error);
-    throw new Error(`Component installation failed: ${error.message}`);
+  if (registry !== 'codesentinel') {
+    const { getRegistry } = require('../registry/registryIndex');
+    const upstream = getRegistry(registry);
+    if (!upstream) throw new Error('Choose a specific registry from component discovery.');
+    const { getComponentDetails } = require('../registry/registryTools');
+    const details = await getComponentDetails(registry, components);
+    return { status: 'manual', success: false, registry, installed: [], available: details.details.filter(item => item.found).map(item => item.name),
+      unknown: details.details.filter(item => !item.found).map(item => item.name), documentation: upstream.website,
+      message: 'Review the upstream registry and its project-specific installation instructions. Automatic installation is available for bundled CodeSentinel components.' };
   }
+  const { installBundled } = require('../registry/bundledComponents');
+  const result = await installBundled(projectPath, components, async (directory, names) =>
+    await vscode.window.showInformationMessage('Add bundled React components?', {
+      modal: true, detail: directory + '\n' + names.join(', ')
+    }, 'Add Components') === 'Add Components');
+  mcpServer.emit('tool_progress', { tool: 'install_components', phase: result.status, percent: 100 });
+  return result;
 }
 
 /**
  * Tool: discover_components
  */
-async function handleDiscoverComponents(params, mcpServer) {
-  const { registry = 'all', category } = params;
+async function handleDiscoverComponents(params) {
+  const { registry = 'all', category } = params || {};
+  const { listBundled } = require('../registry/bundledComponents');
+  if (registry === 'codesentinel') return listBundled(category);
   
   logger.info(`Discovering components from registry: ${registry}`);
   
@@ -174,7 +99,7 @@ async function handleDiscoverComponents(params, mcpServer) {
     
     if (registry === 'all') {
       // Fetch from all registries
-      const allComponents = {};
+      const allComponents = { codesentinel: listBundled(category) };
       
       for (const reg of AVAILABLE_REGISTRIES) {
         if (!reg.supported) continue;
@@ -380,11 +305,11 @@ async function handleGenerateTests(params, mcpServer) {
  * Tool: search_components
  * Semantic search for components driven by UniversalRegistry
  */
-async function handleSearchComponents(params, mcpServer) {
+async function handleSearchComponents(params) {
   const { query, style_preference = 'neutral' } = params;
 
-  if (!query) {
-    throw new Error('Missing required parameter: query');
+  if (typeof query !== 'string' || !query.trim() || query.length > 200) {
+    throw new Error('Provide a component search of up to 200 characters.');
   }
 
   logger.info(`Searching components: "${query}" (style: ${style_preference})`);
@@ -393,7 +318,11 @@ async function handleSearchComponents(params, mcpServer) {
     const { UniversalRegistry } = require('../registry/registryIndex');
     
     // UniversalRegistry is now the singleton instance
-    const results = UniversalRegistry.findBestMatch(query, style_preference);
+    const external = await UniversalRegistry.findBestMatch(query, style_preference);
+    const { listBundled } = require('../registry/bundledComponents');
+    const term = query.toLowerCase().trim();
+    const bundled = listBundled().components.filter(item => item.name === term).map(item => ({ ...item, registry: 'codesentinel', score: 1 }));
+    const results = [...bundled, ...external];
     
     // Limit results to top 10 to keep context manageable
     const topResults = results.slice(0, 10).map(r => ({
@@ -403,9 +332,7 @@ async function handleSearchComponents(params, mcpServer) {
       description: r.description,
       tags: r.tags,
       useCase: r.useCase,
-      installCommand: r.registry === 'daisyui' ? 'npm install daisyui' : 
-                      r.registry === 'motion-primitives' ? 'npm install motion' :
-                      `npx shadcn@latest add ${r.registry === 'shadcn' ? '' : '@' + r.registry + '/'}${r.name}`
+      installation: r.registry === 'codesentinel' ? 'bundled' : 'review-upstream'
     }));
 
     return {

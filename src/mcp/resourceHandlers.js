@@ -160,6 +160,16 @@ async function handleProjectResource(uri) {
     case 'codesentinel://project/current-state':
       // Get current project session state
       try {
+        const vscode = require('vscode');
+        const current = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+        const project = vscode.workspace.isTrusted && global.projectHistoryProvider?.projects.find(entry => entry.path === current && entry.build);
+        if (project) {
+          const { spec } = project.build;
+          const data = { hasProject: true, status: project.status, projectType: spec.stack,
+            routes: [...spec.pages.map(page => page.route), ...(spec.entity ? [`/${spec.entity.slug}`] : [])],
+            database: spec.entity ? 'mongodb' : null };
+          return { contents: [{ uri, mimeType: 'application/json', text: JSON.stringify(data, null, 2) }] };
+        }
         const projectSession = require('../services/projectSession');
         const state = projectSession.getSession();
         

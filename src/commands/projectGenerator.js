@@ -1,7 +1,8 @@
 const vscode = require('vscode');
 const path = require('path');
 const { logger } = require('../utils/logger');
-const ProjectBuilderAgent = require('../agents/projectBuilder');
+const { STACKS, MAX_PROMPT_LENGTH } = require('../builder/projectSpec');
+const { runBuilder, showBuildResult } = require('../builder/vscodeBuilder');
 
 /**
  * Generate Project Command  projectGenerator.js
@@ -20,7 +21,7 @@ async function generateProjectCommand() {
         if (!value || value.trim().length < 10) {
           return 'Please provide a detailed description (at least 10 characters)';
         }
-        return null;
+        return value.length > MAX_PROMPT_LENGTH ? `Use up to ${MAX_PROMPT_LENGTH} characters` : null;
       }
     });
 
@@ -28,6 +29,12 @@ async function generateProjectCommand() {
       logger.info('User cancelled project description');
       return;
     }
+
+    const stack = await vscode.window.showQuickPick([
+      { label: 'Choose from project description', id: 'auto' },
+      ...Object.entries(STACKS).map(([id, label]) => ({ id, label }))
+    ], { title: 'Project stack', ignoreFocusOut: true });
+    if (!stack) return;
 
     // Step 2: Select folder location
     const folderUris = await vscode.window.showOpenDialog({
@@ -54,8 +61,8 @@ async function generateProjectCommand() {
         if (!value || value.trim().length === 0) {
           return 'Project name cannot be empty';
         }
-        if (!/^[a-z0-9-_]+$/i.test(value)) {
-          return 'Only letters, numbers, dashes, and underscores allowed';
+        if (!/^[a-z0-9][a-z0-9_-]{0,63}$/i.test(value)) {
+          return 'Use up to 64 letters, numbers, hyphens and underscores. Begin with a letter or number.';
         }
         return null;
       }
@@ -68,40 +75,7 @@ async function generateProjectCommand() {
 
     const projectPath = path.join(parentPath, projectName);
 
-    // Step 4: Build the project using ProjectBuilderAgent
-    logger.info('Creating ProjectBuilderAgent instance...');
-    const agent = new ProjectBuilderAgent();
-    
-    logger.info('Calling agent.buildProject()...');
-    const result = await agent.buildProject(userPrompt, projectPath);
-
-    if (result.success) {
-      vscode.window.showInformationMessage(
-        `✅ Project "${projectName}" created successfully!`,
-        'Open Folder',
-        'Open Terminal'
-      ).then(action => {
-        if (action === 'Open Folder') {
-          vscode.commands.executeCommand('vscode.openFolder', vscode.Uri.file(projectPath), true);
-        } else if (action === 'Open Terminal') {
-          const terminal = vscode.window.createTerminal({
-            name: projectName,
-            cwd: projectPath
-          });
-          terminal.show();
-          terminal.sendText('npm run dev');
-        }
-      });
-    } else {
-      vscode.window.showErrorMessage(
-        `❌ Project generation failed: ${result.error}`,
-        'View Logs'
-      ).then(action => {
-        if (action === 'View Logs') {
-          logger.show();
-        }
-      });
-    }
+    showBuildResult(await runBuilder({ prompt: userPrompt, projectPath, choice: stack.id }));
 
   } catch (error) {
     logger.error('Generate project command failed:', error);

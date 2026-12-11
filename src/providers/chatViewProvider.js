@@ -44,9 +44,6 @@ resolveWebviewView(webviewView) {
 
   webviewView.webview.html = this._getHtmlForWebview();
 
-  // Test MCP
-  this._testMCPServer().catch(() => {});
-
   // Handle messages from webview
   webviewView.webview.onDidReceiveMessage(
     async (message) => {
@@ -64,6 +61,9 @@ resolveWebviewView(webviewView) {
 
         case 'openFullPanel':
           vscode.commands.executeCommand('codeSentinel.openChat');
+          break;
+        case 'buildProject':
+          await vscode.commands.executeCommand('codeSentinel.generateProject');
           break;
       }
     },
@@ -648,6 +648,7 @@ async _handleGeneralQuestion(question) {
     <div class="header">
         <h3>💬 AI Chat</h3>
         <div class="header-actions">
+            <button class="icon-btn" onclick="vscode.postMessage({ command: 'buildProject' })" title="Build Project" aria-label="Build Project">＋</button>
             <button class="icon-btn" onclick="openPopout()" title="Open in new panel">🗗</button>
             <button class="icon-btn" onclick="clearChat()" title="Clear chat">🔄</button>
         </div>

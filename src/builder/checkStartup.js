@@ -1,0 +1,61 @@
+const { spawn } = require('node:child_process');
+const net = require('node:net');
+const { once } = require('node:events');
+const { setTimeout: delay } = require('node:timers/promises');
+const { getNpm } = require('./runNpm');
+
+async function reservePort() {
+  const server = net.createServer().listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const { port } = server.address();
+  await new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+  return port;
+}
+
+async function checkStartup(cwd, spec, signal) {
+  const { node, env } = await getNpm(signal);
+  const port = await reservePort();
+  signal?.throwIfAborted();
+  const args = {
+    nextjs: ['node_modules/next/dist/bin/next', 'start', '--hostname', '127.0.0.1', '--port', String(port)],
+    'vite-react': ['node_modules/vite/bin/vite.js', 'preview', '--host', '127.0.0.1', '--strictPort', '--port', String(port)],
+    mern: ['apps/api/server.ts']
+  }[spec.stack];
+  const child = spawn(node, args, { cwd, env: { ...env, PORT: String(port) }, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+  const closed = new Promise(resolve => child.once('close', resolve));
+  let output = '';
+  let failure;
+  child.on('error', error => { failure = error; });
+  const append = chunk => { output = (output + chunk).slice(-1800); };
+  child.stdout.on('data', append);
+  child.stderr.on('data', append);
+  const origin = `http://127.0.0.1:${port}`;
+  const request = route => fetch(origin + route, { signal: AbortSignal.timeout(2000), headers: { Connection: 'close' } });
+  try {
+    let response;
+    for (let attempt = 0; attempt < 80; attempt++) {
+      signal?.throwIfAborted();
+      if (failure || child.exitCode !== null || child.signalCode !== null) throw new Error(`Generated server exited. ${failure?.message || output}`);
+      response = await request('/').catch(() => undefined);
+      if (response?.ok) break;
+      await delay(250, undefined, { signal });
+    }
+    if (!response?.ok) throw new Error(`Generated project did not serve its overview. ${output}`);
+    await response.body?.cancel();
+    if (spec.stack !== 'vite-react') {
+      const health = await request('/api/health');
+      if (!health.ok || (await health.json()).status !== 'ok') throw new Error('Generated API did not pass its health check.');
+    }
+    if (spec.entity) {
+      const invalidId = await request(`/api/${spec.entity.slug}/invalid-id`);
+      if (invalidId.status !== 400 || typeof (await invalidId.json()).error !== 'string') {
+        throw new Error(`Generated records endpoint did not pass its startup check. ${output}`);
+      }
+    }
+  } finally {
+    if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
+    await closed;
+  }
+}
+
+module.exports = { checkStartup };

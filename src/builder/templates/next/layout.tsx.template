@@ -1,0 +1,10 @@
+import type { Metadata } from 'next';
+import type { ReactNode } from 'react';
+import { project } from '../src/model';
+import '../src/site.css';
+
+export const metadata: Metadata = { title: project.title, description: project.description };
+
+export default function Layout({ children }: { children: ReactNode }) {
+  return <html lang="en"><body>{children}</body></html>;
+}

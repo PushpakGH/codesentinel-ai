@@ -1,0 +1,24 @@
+import { spawn } from 'node:child_process';
+import { createRequire } from 'node:module';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+const web = new URL('../apps/web/', import.meta.url);
+const requireFromWeb = createRequire(new URL('package.json', web));
+const vite = pathToFileURL(requireFromWeb.resolve('vite/package.json'));
+const processes = [
+  spawn(process.execPath, ['apps/api/server.ts'], { stdio: 'inherit' }),
+  spawn(process.execPath, [fileURLToPath(new URL('bin/vite.js', vite))], { cwd: web, stdio: 'inherit' })
+];
+let stopping = false;
+function stop(code = 0) {
+  if (stopping) return;
+  stopping = true;
+  for (const processHandle of processes) processHandle.kill();
+  process.exitCode = code;
+}
+for (const processHandle of processes) {
+  processHandle.on('exit', code => stop(code ?? 1));
+  processHandle.on('error', error => { console.error(error.message); stop(1); });
+}
+process.on('SIGINT', () => stop());
+process.on('SIGTERM', () => stop());

@@ -1,0 +1,133 @@
+'use client';
+
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { project, type Entry, type Values } from './model';
+
+const entity = project.entity;
+const recordRoute = entity ? `/${entity.slug}` : null;
+
+async function request(path: string, options?: RequestInit) {
+  const response = await fetch(path, options);
+  if (response.status === 204) return undefined;
+  const body = await response.json().catch(() => null);
+  if (!response.ok || body === null) throw new Error(body?.error || 'The request failed. Try again.');
+  return body;
+}
+
+function Records() {
+  const { fields, label, slug } = entity!;
+  const endpoint = `/api/${slug}`;
+  const initial = () => Object.fromEntries(fields.map(field => [field.key, field.type === 'boolean' ? false : '']));
+  const [entries, setEntries] = useState<Entry[]>([]);
+  const [values, setValues] = useState<Values>(initial);
+  const [editing, setEditing] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const form = useRef<HTMLFormElement>(null);
+
+  const load = useCallback(async (signal?: AbortSignal) => {
+    setLoading(true);
+    setError('');
+    try { setEntries(await request(endpoint, { signal })); }
+    catch (err) { if (!signal?.aborted) setError((err as Error).message); }
+    finally { if (!signal?.aborted) setLoading(false); }
+  }, [endpoint]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void load(controller.signal);
+    return () => controller.abort();
+  }, [load]);
+
+  function reset() { setEditing(null); setValues(initial()); }
+
+  function edit(entry: Entry) {
+    setEditing(entry.id);
+    setValues(entry.values);
+    setError('');
+    setNotice('');
+    form.current?.querySelector('input')?.focus();
+  }
+
+  async function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setPending(true); setError(''); setNotice('');
+    try {
+      const entry: Entry = await request(editing ? `${endpoint}/${editing}` : endpoint, {
+        method: editing ? 'PATCH' : 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(values)
+      });
+      setEntries(current => editing ? current.map(item => item.id === editing ? entry : item) : [entry, ...current]);
+      setNotice(`${label} saved.`);
+      reset();
+    } catch (err) { setError((err as Error).message); }
+    finally { setPending(false); }
+  }
+
+  async function remove(id: string) {
+    setPending(true); setError(''); setNotice('');
+    try {
+      await request(`${endpoint}/${id}`, { method: 'DELETE' });
+      setEntries(current => current.filter(entry => entry.id !== id));
+      if (editing === id) reset();
+      setNotice(`${label} deleted.`);
+    } catch (err) { setError((err as Error).message); }
+    finally { setPending(false); }
+  }
+
+  return <div className="workspace">
+    <section className="panel">
+      <h2>{editing ? `Edit ${label.toLowerCase()}` : `Add ${label.toLowerCase()}`}</h2>
+      <form ref={form} onSubmit={save}>
+        {fields.map(field => <label key={field.key} className={field.type === 'boolean' ? 'checkbox' : ''}>
+          <span>{field.label}</span>
+          {field.type === 'boolean'
+            ? <input type="checkbox" checked={Boolean(values[field.key])} onChange={event => setValues({ ...values, [field.key]: event.target.checked })} />
+            : <input type={field.type} required maxLength={field.type === 'text' ? 400 : undefined} step={field.type === 'number' ? 'any' : undefined}
+                value={String(values[field.key] ?? '')} onChange={event => setValues({ ...values, [field.key]: field.type === 'number' && event.target.value !== '' ? event.target.valueAsNumber : event.target.value })} />}
+        </label>)}
+        <div className="actions"><button disabled={pending} type="submit">{editing ? 'Save changes' : `Add ${label.toLowerCase()}`}</button>
+          {editing && <button className="secondary" disabled={pending} type="button" onClick={reset}>Cancel edit</button>}</div>
+      </form>
+    </section>
+    <section className="panel results" aria-label="Saved records" aria-busy={loading}>
+      <h2>Saved records</h2>
+      {notice && <p role="status">{notice}</p>}
+      {error && <p role="alert" className="error">{error}</p>}
+      {loading ? <p role="status">Loading records…</p> : error && entries.length === 0
+        ? <button className="secondary" onClick={() => void load()}>Try again</button>
+        : entries.length === 0 && <p className="muted">Your saved records will appear here.</p>}
+      <ul className="record-list">
+        {entries.map(entry => <li key={entry.id}>
+          <dl>{fields.map(field => <div key={field.key}><dt>{field.label}</dt><dd>{field.type === 'boolean' ? (entry.values[field.key] ? 'Yes' : 'No') : String(entry.values[field.key] ?? '')}</dd></div>)}</dl>
+          <div className="actions"><button className="secondary" disabled={pending} onClick={() => edit(entry)}>Edit</button>
+            <button className="danger" disabled={pending} onClick={() => void remove(entry.id)}>Delete</button></div>
+        </li>)}
+      </ul>
+    </section>
+  </div>;
+}
+
+export default function Site({ route }: { route: string }) {
+  const page = project.pages.find(item => item.route === route);
+  const records = route === recordRoute;
+  return <>
+    <a className="skip" href="#main">Skip to content</a>
+    <header className="site-header"><div className="shell header-inner">
+      <a className="identity" href="/">{project.title}</a>
+      <nav aria-label="Main navigation">
+        {project.pages.map(item => <a key={item.route} href={item.route} aria-current={route === item.route ? 'page' : undefined}>{item.label}</a>)}
+        {recordRoute && <a href={recordRoute} aria-current={records ? 'page' : undefined}>Records</a>}
+      </nav>
+    </div></header>
+    <main id="main" tabIndex={-1} className="shell">
+      {records ? <><div className="page-intro"><h1>{entity!.label} records</h1></div><Records /></>
+        : <section className="page-intro"><h1>{page?.heading || 'Page not found'}</h1>
+          {page && <p>{page.body}</p>}
+          {page?.route === '/' && recordRoute && <a className="button" href={recordRoute}>Manage records</a>}
+          {!page && <a className="button" href="/">Return to overview</a>}
+        </section>}
+    </main>
+  </>;
+}

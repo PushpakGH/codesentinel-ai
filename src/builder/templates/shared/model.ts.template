@@ -1,0 +1,45 @@
+import data from './project.json' with { type: 'json' };
+
+export type Value = string | number | boolean;
+export type Values = Record<string, Value>;
+export type Entry = { id: string; values: Values; createdAt: string; updatedAt: string };
+type Field = { key: string; label: string; type: 'text' | 'number' | 'boolean' | 'date' };
+type Page = { route: string; label: string; heading: string; body: string };
+type Project = { title: string; description: string; pages: Page[]; databaseName: string;
+  entity: { label: string; slug: string; fields: Field[] } | null };
+
+export const project = data as Project;
+
+export function parseValues(body: unknown, partial = false): Values | null {
+  if (!body || typeof body !== 'object' || Array.isArray(body) || !project.entity) return null;
+  const entries = Object.entries(body);
+  const fields = project.entity.fields;
+  if (!entries.length || (!partial && entries.length !== fields.length)) return null;
+  const values: Values = {};
+  for (const [key, input] of entries) {
+    const field = fields.find(candidate => candidate.key === key);
+    if (!field) return null;
+    switch (field.type) {
+      case 'text':
+        if (typeof input !== 'string' || !input.trim() || input.length > 400) return null;
+        values[key] = input.trim();
+        break;
+      case 'number':
+        if (typeof input !== 'number' || !Number.isFinite(input)) return null;
+        values[key] = input;
+        break;
+      case 'boolean':
+        if (typeof input !== 'boolean') return null;
+        values[key] = input;
+        break;
+      case 'date': {
+        if (typeof input !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(input)) return null;
+        const date = new Date(`${input}T00:00:00Z`);
+        if (Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== input) return null;
+        values[key] = input;
+        break;
+      }
+    }
+  }
+  return values;
+}

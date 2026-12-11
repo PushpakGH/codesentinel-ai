@@ -36,6 +36,8 @@ class ProjectTreeItem extends vscode.TreeItem {
   }
   
   getStatusDescription(project) {
+    if (project.build) return ({ verified: 'Built and typechecked', prepared: 'Needs verification',
+      failed: 'Build failed · retry', cancelled: 'Cancelled · retry', 'in-progress': 'Build checkpoint' })[project.status];
     if (project.status === 'complete') return '✅ Complete';
     if (project.status === 'in-progress') {
       const step = project.currentStep || 'scaffold';
@@ -80,6 +82,7 @@ class ProjectHistoryProvider {
     this._onDidChangeTreeData = new vscode.EventEmitter();
     this.onDidChangeTreeData = this._onDidChangeTreeData.event;
     this.projects = [];
+    this.historyUpdate = Promise.resolve();
     
     // Load history on init
     this.loadHistory();
@@ -144,6 +147,17 @@ class ProjectHistoryProvider {
     } catch (error) {
       logger.error('Failed to add project to history:', error.message);
     }
+  }
+
+  addBuild(status, build) {
+    const update = this.historyUpdate.catch(() => {}).then(async () => {
+      const history = this.context.globalState.get(HISTORY_KEY, []);
+      const entry = { name: build.spec.title, path: build.projectPath, lastModified: Date.now(), status, build };
+      await this.context.globalState.update(HISTORY_KEY, [entry, ...history.filter(project => project.path !== build.projectPath)].slice(0, MAX_HISTORY));
+      this.refresh();
+    });
+    this.historyUpdate = update;
+    return update;
   }
   
   /**
@@ -224,7 +238,7 @@ class ProjectHistoryProvider {
       }
       
       return this.projects.map(project => 
-        new ProjectTreeItem(project, vscode.TreeItemCollapsibleState.Collapsed)
+        new ProjectTreeItem(project, project.build ? vscode.TreeItemCollapsibleState.None : vscode.TreeItemCollapsibleState.Collapsed)
       );
     }
     

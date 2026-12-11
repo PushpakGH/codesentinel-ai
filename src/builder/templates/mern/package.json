@@ -1,0 +1,15 @@
+{
+  "name": "codesentinel-mern-starter",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "engines": { "node": "^22.18.0 || >=24.0.0" },
+  "workspaces": ["apps/web", "apps/api", "packages/contracts"],
+  "scripts": {
+    "dev": "node --env-file-if-exists=.env scripts/dev.mjs",
+    "build": "npm run build --workspace @generated/web",
+    "start": "node --env-file-if-exists=.env apps/api/server.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": { "@types/node": "24.10.1", "typescript": "5.9.3" }
+}

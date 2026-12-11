@@ -107,7 +107,6 @@ class MCPServer extends EventEmitter {
     }
 
     logger.info(`🔧 Internal MCP tool call: ${toolName}`);
-    logger.debug('Tool params:', params);
     
     // Emit start event for progress tracking
     this.emit('tool_call_start', { 
@@ -128,7 +127,7 @@ class MCPServer extends EventEmitter {
         timestamp: Date.now()
       });
       
-      logger.info(`✅ Tool ${toolName} completed successfully`);
+      logger.info(`Tool ${toolName}: ${result?.status || 'completed'}`);
       return result;
       
     } catch (error) {
@@ -219,22 +218,23 @@ class MCPServer extends EventEmitter {
         tools: [
           {
             name: 'generate_project',
-            description: 'Generate a complete React/Next.js project with AI-designed UI using all available component libraries (shadcn, magicui, aceternity, motion-primitives)',
+            description: 'Build a Next.js, React and Vite, or MongoDB/Express/React/Node.js project from an approved plan in VS Code.',
             inputSchema: {
               type: 'object',
               properties: {
                 prompt: {
                   type: 'string',
+                  maxLength: 6000,
                   description: 'Natural language description of the project (e.g., "Build a SaaS landing page with pricing, testimonials, and hero section")',
                 },
                 projectPath: {
                   type: 'string',
-                  description: 'Absolute path to target folder where project will be created',
+                  description: 'Absolute path to a new project folder whose parent already exists.',
                 },
                 projectType: {
                   type: 'string',
-                  enum: ['nextjs', 'vite-react', 'auto'],
-                  description: 'Framework choice. Use "auto" for AI to decide based on project requirements.',
+                  enum: ['nextjs', 'vite-react', 'mern', 'auto'],
+                  description: 'Select a template explicitly or infer it from the description.',
                 }
               },
               required: ['prompt', 'projectPath'],
@@ -242,18 +242,20 @@ class MCPServer extends EventEmitter {
           },
           {
             name: 'install_components',
-            description: 'Install UI components from shadcn/magicui/aceternity/motion-primitives registries into an existing project',
+            description: 'Copy bundled CodeSentinel React components with VS Code approval, or review upstream registry installation information.',
             inputSchema: {
               type: 'object',
               properties: {
                 registry: {
                   type: 'string',
-                  enum: ['shadcn', 'magicui', 'aceternity', 'motion-primitives', 'all'],
-                  description: 'Component registry to install from. Use "all" to try all registries.',
+                  enum: ['codesentinel', 'shadcn', 'magicui', 'aceternity', 'motion-primitives', 'daisyui'],
+                  description: 'Select the registry supplying these components.',
                 },
                 components: {
                   type: 'array',
                   items: { type: 'string' },
+                  minItems: 1,
+                  maxItems: 25,
                   description: 'Array of component names to install (e.g., ["button", "card", "dialog"])',
                 },
                 projectPath: {
@@ -272,7 +274,7 @@ class MCPServer extends EventEmitter {
               properties: {
                 registry: {
                   type: 'string',
-                  enum: ['shadcn', 'magicui', 'aceternity', 'motion-primitives', 'daisyui', 'all'],
+                  enum: ['codesentinel', 'shadcn', 'magicui', 'aceternity', 'motion-primitives', 'daisyui', 'all'],
                   description: 'Registry to query. Use "all" to get components from all registries.',
                 },
                 category: {
@@ -385,6 +387,7 @@ class MCPServer extends EventEmitter {
         const result = await toolHandlers.handleToolCall(name, args, this);
         
         return {
+          isError: result?.status === 'failed',
           content: [{
             type: 'text',
             text: typeof result === 'string' ? result : JSON.stringify(result, null, 2)
@@ -395,7 +398,7 @@ class MCPServer extends EventEmitter {
         return {
           content: [{
             type: 'text',
-            text: `❌ Error: ${error.message}\n\nStack: ${error.stack}`
+            text: `Error: ${error.message}`
           }],
           isError: true,
         };

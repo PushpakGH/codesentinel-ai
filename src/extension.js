@@ -17,8 +17,6 @@
 const vscode = require('vscode');
 const { logger } = require('./utils/logger');
 const configManager = require('./services/configManager');
-const MCPServer = require('./mcp/server');
-const SessionManager = require('./chat/sessionManager');
 
 
 /**
@@ -107,15 +105,13 @@ async function activate(context) {
     try {
       const validation = await configManager.validateConfig();
       if (!validation.valid) {
-        const action = await vscode.window.showWarningMessage(
+        void vscode.window.showWarningMessage(
           `⚠️ Configuration Issues: ${validation.errors.join(', ')}`,
           'Fix Now',
           'Later'
-        );
-        
-        if (action === 'Fix Now') {
-          vscode.commands.executeCommand('codeSentinel.openSettings');
-        }
+        ).then(action => {
+          if (action === 'Fix Now') return vscode.commands.executeCommand('codeSentinel.openSettings');
+        }, error => logger.warn('Could not show configuration warning:', error));
       }
 
       // Show warnings if any
@@ -256,11 +252,13 @@ async function activate(context) {
             return;
           }
           
-          // Open the project folder
+          if (project.build && ['failed', 'cancelled', 'in-progress'].includes(project.status)) {
+            const { runBuilder, showBuildResult } = require('./builder/vscodeBuilder');
+            showBuildResult(await runBuilder({ projectPath: project.path, savedSpec: project.build.spec }));
+            return;
+          }
           const uri = vscode.Uri.file(project.path);
           await vscode.commands.executeCommand('vscode.openFolder', uri);
-          
-          vscode.window.showInformationMessage(`Opened project: ${project.name}. Run "Build Project" to resume.`);
         }),
         
         vscode.commands.registerCommand('codeSentinel.openProjectFolder', async (item) => {
@@ -350,8 +348,8 @@ async function activate(context) {
     try {
       const hasShownWelcome = context.globalState.get('codeSentinel.hasShownWelcome');
       if (!hasShownWelcome) {
-        await showWelcomeMessage(context);
-        context.globalState.update('codeSentinel.hasShownWelcome', true);
+        void showWelcomeMessage().then(() => context.globalState.update('codeSentinel.hasShownWelcome', true))
+          .catch(error => logger.warn('Could not show welcome message:', error));
       }
     } catch (error) {
       logger.warn('Could not show welcome message:', error);
@@ -650,13 +648,13 @@ function registerCommands(context) {
 
 /**
  * Show welcome message for first-time users
- * @param {vscode.ExtensionContext} context 
  */
-async function showWelcomeMessage(context) {
-  const message = '🎉 Welcome to CodeSentinel AI! Configure your setup to get started.';
+async function showWelcomeMessage() {
+  const message = 'Build projects locally or configure AI features in CodeSentinel.';
   
   const action = await vscode.window.showInformationMessage(
     message,
+    'Build Project',
     'Configure API Key',
     'Use Ollama (Local)',
     'Open Chat',
@@ -664,7 +662,10 @@ async function showWelcomeMessage(context) {
   );
   
   switch (action) {
-    case 'Configure API Key':
+    case 'Build Project':
+      await vscode.commands.executeCommand('codeSentinel.generateProject');
+      break;
+    case 'Configure API Key': {
       const apiKey = await vscode.window.showInputBox({
         prompt: 'Enter your Gemini API Key',
         placeHolder: 'AIza...',
@@ -690,6 +691,7 @@ async function showWelcomeMessage(context) {
         }
       }
       break;
+    }
 
     case 'Use Ollama (Local)':
       await vscode.workspace.getConfiguration('codeSentinel')

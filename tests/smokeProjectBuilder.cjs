@@ -1,0 +1,201 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs/promises');
+const os = require('node:os');
+const path = require('node:path');
+const net = require('node:net');
+const { spawn, execFile } = require('node:child_process');
+const { once } = require('node:events');
+const { setTimeout: delay } = require('node:timers/promises');
+const { buildProject } = require('../src/builder/buildProject');
+
+const children = new Set();
+
+async function freePort() {
+  const server = net.createServer().listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const { port } = server.address();
+  await new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+  return port;
+}
+
+function launch(command, args, cwd, env = {}) {
+  const child = spawn(command, args, { cwd, env: { ...process.env, ...env, NEXT_TELEMETRY_DISABLED: '1' }, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+  child.output = '';
+  for (const stream of [child.stdout, child.stderr]) stream.on('data', text => { child.output = (child.output + text).slice(-5000); });
+  child.on('error', error => { child.output += error.message; child.startFailed = true; });
+  children.add(child);
+  child.once('close', () => children.delete(child));
+  return child;
+}
+
+async function stop(child, tree = false) {
+  if (!child || !children.has(child)) return;
+  const closed = once(child, 'close').catch(() => {});
+  if (tree && process.platform === 'win32') {
+    execFile('taskkill.exe', ['/PID', String(child.pid), '/T', '/F'], { windowsHide: true }, error => { if (error) child.kill(); });
+  } else child.kill();
+  await closed;
+}
+
+async function waitFor(check, child) {
+  for (let attempt = 0; attempt < 100; attempt++) {
+    if (child?.startFailed || (child && !children.has(child))) throw new Error(child.output);
+    if (await check().catch(() => false)) return;
+    await delay(250);
+  }
+  throw new Error(`Service did not become ready. ${child?.output || ''}`);
+}
+
+async function startApp(fixture, uri, database, port) {
+  const cwd = fixture.projectPath;
+  const args = {
+    'vite-react': ['node_modules/vite/bin/vite.js', 'preview', '--host', '127.0.0.1', '--strictPort', '--port', port],
+    nextjs: ['node_modules/next/dist/bin/next', 'start', '--hostname', '127.0.0.1', '--port', port],
+    mern: ['apps/api/server.ts']
+  }[fixture.projectType];
+  const child = launch(process.execPath, args.map(String), cwd, { PORT: String(port), MONGODB_URI: uri, MONGODB_DATABASE: database });
+  const url = `http://127.0.0.1:${port}`;
+  await waitFor(async () => (await fetch(fixture.projectType === 'vite-react' ? url : `${url}/api/health`)).ok, child);
+  return { child, url };
+}
+
+async function assertRoute(page, url) {
+  const response = await page.goto(`${url}/about`);
+  assert.equal(response.status(), 200);
+  await page.getByRole('heading', { name: 'About', exact: true }).waitFor();
+}
+
+async function exerciseInventory(browser, fixture, mongoUri, root) {
+  const port = await freePort();
+  const dbName = `smoke_${fixture.projectType}_${Date.now()}`;
+  let { child, url } = await startApp(fixture, mongoUri, dbName, port);
+  const page = await browser.newPage();
+  const browserErrors = [];
+  page.on('pageerror', error => browserErrors.push(error.message));
+  try {
+    await assertRoute(page, url);
+    await page.goto(`${url}/items`);
+    try { await page.getByText('Your saved records will appear here.').waitFor({ timeout: 10000 }); }
+    catch (error) {
+      const api = await fetch(`${url}/api/items`);
+      const summary = (await page.locator('body').innerText()).slice(0, 550);
+      throw new Error(`${fixture.projectType} records page: ${summary}\nAPI ${api.status}: ${(await api.text()).slice(0, 250)}\n${child.output}\n${browserErrors.join(', ')}`, { cause: error });
+    }
+    assert.equal((await fetch(`${url}/api/items`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{' })).status, 400);
+    assert.equal((await fetch(`${url}/api/items/${'1'.repeat(24)}`)).status, 404);
+    await page.getByLabel('Item name').fill('Test caliper');
+    await page.getByLabel('Quantity').fill('7');
+    await page.getByLabel('Location').fill('Shelf 3');
+    await page.getByRole('button', { name: 'Add item' }).click();
+    await page.getByText('Item saved.').waitFor();
+    const response = await fetch(`${url}/api/items`);
+    const [created] = await response.json();
+    assert.equal(created.values.quantity, 7);
+    await page.reload();
+    await page.getByText('Test caliper').waitFor();
+    await stop(child);
+    ({ child, url } = await startApp(fixture, mongoUri, dbName, port));
+    await page.reload();
+    await page.getByText('Test caliper').waitFor();
+    assert.equal((await (await fetch(`${url}/api/items`)).json())[0].id, created.id);
+    await page.getByRole('button', { name: 'Edit' }).click();
+    assert.equal(await page.getByLabel('Item name').evaluate(input => input === document.activeElement), true);
+    await page.getByLabel('Quantity').fill('13');
+    await page.getByRole('button', { name: 'Save changes' }).click();
+    await page.getByText('13', { exact: true }).waitFor();
+    assert.equal((await (await fetch(`${url}/api/items/${created.id}`)).json()).values.quantity, 13);
+    if (fixture.projectType === 'mern') {
+      for (const [width, height] of [[390, 844], [768, 1024], [1440, 900]]) {
+        await page.setViewportSize({ width, height });
+        assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
+        if (process.env.KEEP_BUILDER_FIXTURES) await page.screenshot({ path: path.join(root, `mern-${width}.png`) });
+      }
+    }
+    await page.getByRole('button', { name: 'Delete' }).click();
+    await page.getByText('Item deleted.').waitFor();
+    assert.equal((await fetch(`${url}/api/items/${created.id}`)).status, 404);
+    assert.deepEqual(browserErrors, []);
+    console.log(`${fixture.projectType}: browser CRUD, direct navigation, validation and persistence after reload and restart passed`);
+    if (fixture.projectType === 'mern') {
+      await stop(child);
+      ({ child, url } = await startApp(fixture, `mongodb://127.0.0.1:${await freePort()}`, dbName, port));
+      const unavailable = await fetch(`${url}/api/items`);
+      assert.equal(unavailable.status, 503);
+      await page.reload();
+      await page.getByRole('alert').getByText('MongoDB is unavailable.', { exact: false }).waitFor();
+      console.log('mern: database outage returns HTTP 503 and a retryable browser error');
+    }
+  } finally {
+    await stop(child);
+    await page.close();
+  }
+}
+
+async function main() {
+  const { chromium } = require(process.env.BUILDER_PLAYWRIGHT || 'playwright');
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'codesentinel-smoke-'));
+  console.log(`Fixture root: ${root}`);
+  let browser;
+  try {
+    let uri = process.env.BUILDER_TEST_MONGO;
+    if (!uri) {
+      const port = await freePort();
+      const db = path.join(root, 'mongo');
+      await fs.mkdir(db);
+      const mongo = launch('mongod', ['--bind_ip', '127.0.0.1', '--port', String(port), '--dbpath', db], root);
+      await waitFor(() => new Promise((resolve, reject) => {
+        const client = net.connect(port, '127.0.0.1', () => { client.end(); resolve(true); });
+        client.once('error', reject);
+      }), mongo);
+      uri = `mongodb://127.0.0.1:${port}`;
+    }
+    const cases = [['vite-react', 'vite-react', 'Build a React + Vite site with an About page'], ['nextjs', 'nextjs', 'Build a Next.js MongoDB inventory with an About page'],
+      ['mern', 'mern', 'Build a MERN inventory with an About page'], ['events', 'mern', 'Build a MERN event check-in app']];
+    const results = await Promise.all(cases.map(([name, choice, prompt]) => buildProject({ projectPath: path.join(root, name), choice, prompt }, {
+      approve: async () => true, onProgress: message => console.log(`${name}: ${message}`)
+    })));
+    for (const result of results) assert.equal(result.status, 'verified', result.error);
+    browser = await chromium.launch({ executablePath: process.env.BUILDER_CHROMIUM || undefined });
+    const vite = await startApp(results[0], uri, 'unused', await freePort());
+    const page = await browser.newPage();
+    await page.goto(vite.url);
+    await page.getByRole('link', { name: 'About' }).click();
+    await page.getByRole('heading', { name: 'About', exact: true }).waitFor();
+    await assertRoute(page, vite.url);
+    await page.close();
+    await stop(vite.child);
+    console.log('vite-react: browser navigation and direct route passed');
+    for (const fixture of results.slice(1, 3)) await exerciseInventory(browser, fixture, uri, root);
+    const events = await startApp(results[3], uri, `smoke_events_${Date.now()}`, await freePort());
+    const eventPage = await browser.newPage();
+    await eventPage.goto(`${events.url}/attendees`);
+    await eventPage.getByLabel('Attendee name').fill('Taylor Rivera');
+    await eventPage.getByLabel('Event', { exact: true }).fill('Community workshop');
+    await eventPage.getByLabel('Checked in').check();
+    await eventPage.getByRole('button', { name: 'Add attendee' }).click();
+    await eventPage.getByText('Attendee saved.').waitFor();
+    await eventPage.reload();
+    await eventPage.getByText('Taylor Rivera').waitFor();
+    assert.equal((await (await fetch(`${events.url}/api/attendees`)).json())[0].values.checkedIn, true);
+    await stop(events.child);
+    await eventPage.close();
+    console.log('mern event check-in: separate prompt, fields, route, and persisted boolean passed');
+    const devWeb = await freePort();
+    const devApi = await freePort();
+    const dev = launch(process.execPath, ['--env-file-if-exists=.env', 'scripts/dev.mjs'], results[2].projectPath, {
+      PORT: String(devApi), WEB_PORT: String(devWeb), MONGODB_URI: uri
+    });
+    try {
+      const devUrl = `http://127.0.0.1:${devWeb}`;
+      await waitFor(async () => (await fetch(`${devUrl}/api/health`)).ok, dev);
+      assert.deepEqual(await (await fetch(`${devUrl}/api/items`)).json(), []);
+      console.log('mern development launcher: Vite serves the app and proxies API requests to Express and MongoDB');
+    } finally { await stop(dev, true); }
+  } finally {
+    await browser?.close();
+    await Promise.all([...children].map(stop));
+    if (!process.env.KEEP_BUILDER_FIXTURES) await fs.rm(root, { recursive: true, force: true });
+  }
+}
+
+main().catch(error => { console.error(error); process.exitCode = 1; });

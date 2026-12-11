@@ -156,7 +156,7 @@ ${patterns}
   // --- AI Configuration Methods (Restored) ---
 
   getGeminiModel() {
-    return vscode.workspace.getConfiguration('codeSentinel').get('geminiModel', 'gemini-pro');
+    return vscode.workspace.getConfiguration('codeSentinel').get('geminiModel', 'gemini-3.5-flash-lite');
   }
 
   isStreamingEnabled() {
