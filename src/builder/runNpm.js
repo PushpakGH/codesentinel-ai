@@ -56,7 +56,8 @@ async function verifyProject(cwd, signal, onProgress) {
   const npm = await getNpm(signal);
   const steps = [
     ['Installing locked dependencies', 25, ['ci', '--ignore-scripts', '--no-audit', '--no-fund', '--fetch-retries=1']],
-    ['Checking types', 20, ['run', 'typecheck']],
+    ['Checking types', 15, ['run', 'typecheck']],
+    ['Testing generated contracts', 5, ['run', 'test:contract']],
     ['Building production output', 30, ['run', 'build']]
   ];
   for (const [label, increment, args] of steps) {

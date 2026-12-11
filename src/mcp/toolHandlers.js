@@ -13,6 +13,8 @@ async function handleToolCall(toolName, params, mcpServer) {
   logger.info(`Handling tool call: ${toolName}`);
   
   switch (toolName) {
+    case 'plan_project':
+      return await handlePlanProject(params);
     case 'generate_project':
       return await handleGenerateProject(params, mcpServer);
       
@@ -39,17 +41,27 @@ async function handleToolCall(toolName, params, mcpServer) {
   }
 }
 
+async function handlePlanProject(params) {
+  const { prompt, projectType = 'auto' } = params || {};
+  const { planProject } = require('../builder/projectSpec');
+  const { describeBlueprint } = require('../builder/blueprintArtifacts');
+  const { spec } = await planProject({ prompt, choice: projectType, title: 'Project blueprint' });
+  return { status: 'planned', source: 'template', spec, markdown: describeBlueprint(spec) };
+}
+
 /**
  * Tool: generate_project
  * Delegates to existing ProjectBuilderAgent
  */
 async function handleGenerateProject(params, mcpServer) {
-  const { prompt, projectPath, projectType = 'auto' } = params || {};
-  if (typeof prompt !== 'string' || typeof projectPath !== 'string' || typeof projectType !== 'string') {
-    throw new Error('Provide a project description, absolute destination, and supported project type.');
+  const { prompt, projectPath, projectType = 'auto', blueprint } = params || {};
+  if ((!blueprint && typeof prompt !== 'string') || typeof projectPath !== 'string' || typeof projectType !== 'string') {
+    throw new Error('Provide a project description or blueprint, absolute destination, and supported project type.');
   }
+  const savedSpec = blueprint && require('../builder/projectSpec').restoreSpec(blueprint);
+  if (savedSpec && projectType !== 'auto' && projectType !== savedSpec.stack) throw new Error('The blueprint and requested stack disagree.');
   const { runBuilder } = require('../builder/vscodeBuilder');
-  return await runBuilder({ prompt, projectPath, choice: projectType }, (phase, percent) => {
+  return await runBuilder({ prompt, projectPath, choice: projectType, ...(savedSpec ? { savedSpec } : {}) }, (phase, percent) => {
     mcpServer.emit('tool_progress', { tool: 'generate_project', phase, percent });
   });
 }

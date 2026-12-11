@@ -131,6 +131,68 @@ async function exerciseInventory(browser, fixture, mongoUri, root) {
   }
 }
 
+async function exerciseStudio(browser, fixture, mongoUri, root) {
+  const port = await freePort();
+  const database = `smoke_studio_${Date.now()}`;
+  let { child, url } = await startApp(fixture, mongoUri, database, port);
+  const page = await browser.newPage();
+  const browserErrors = [];
+  page.on('pageerror', error => browserErrors.push(error.message));
+  try {
+    await page.goto(url);
+    await page.getByRole('heading', { name: 'Fieldwork Studio', exact: true }).waitFor();
+    await page.getByRole('link', { name: /0 Project records/ }).waitFor();
+    await page.getByText('How do I track a project?', { exact: true }).click();
+    await page.getByText('Record the work and choose a project phase.', { exact: true }).waitFor();
+    await page.goto(`${url}/clients`);
+    await page.getByLabel('Client name').fill('Fern Workshop');
+    await page.getByRole('button', { name: 'Add client' }).click();
+    await page.getByText('Client saved.').waitFor();
+    const [client] = await (await fetch(`${url}/api/clients`)).json();
+    await page.goto(`${url}/projects`);
+    await page.getByLabel('Project name').fill('Winter Exhibition');
+    await page.getByLabel('Client', { exact: true }).selectOption({ label: 'Fern Workshop' });
+    await page.getByLabel('Phase', { exact: true }).selectOption('Design');
+    await page.getByRole('button', { name: 'Add project' }).click();
+    await page.getByText('Project saved.').waitFor();
+    assert.equal(await page.getByRole('table').count(), 1);
+    const [project] = await (await fetch(`${url}/api/projects`)).json();
+    assert.equal(project.values.client, client.id);
+    assert.equal(project.values.phase, 'Design');
+    const invalid = await fetch(`${url}/api/projects`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: 'Invalid', client: '1'.repeat(24), phase: 'Design' }) });
+    assert.equal(invalid.status, 400);
+    await page.getByRole('searchbox', { name: 'Filter records' }).fill('unmatched');
+    await page.getByText('No records match your filter.').waitFor();
+    await stop(child);
+    ({ child, url } = await startApp(fixture, mongoUri, database, port));
+    await page.reload();
+    await page.getByText('Winter Exhibition', { exact: true }).waitFor();
+    await page.goto(`${url}/clients`);
+    await page.getByRole('button', { name: 'Delete' }).click();
+    await page.getByText('Client deleted.').waitFor();
+    await page.goto(`${url}/projects`);
+    await page.getByText('Unavailable record', { exact: true }).waitFor();
+    await page.getByRole('button', { name: 'Edit' }).click();
+    await page.getByLabel('Phase', { exact: true }).selectOption('Delivered');
+    await page.getByRole('button', { name: 'Save changes' }).click();
+    await page.getByText('Project saved.').waitFor();
+    assert.equal((await (await fetch(`${url}/api/projects/${project.id}`)).json()).values.phase, 'Delivered');
+    await page.goto(url);
+    await page.getByRole('link', { name: /1 Project records/ }).waitFor();
+    for (const [width, height] of [[390, 844], [768, 1024], [1440, 900]]) {
+      await page.setViewportSize({ width, height });
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
+      if (process.env.KEEP_BUILDER_FIXTURES) await page.screenshot({ path: path.join(root, `studio-${width}.png`) });
+    }
+    assert.deepEqual(browserErrors, []);
+    console.log('mern studio blueprint: customer relationship, allowed phases, table filtering, archive, live counts, and persistence passed');
+  } finally {
+    await stop(child);
+    await page.close();
+  }
+}
+
 async function main() {
   const { chromium } = require(process.env.BUILDER_PLAYWRIGHT || 'playwright');
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'codesentinel-smoke-'));
@@ -150,11 +212,24 @@ async function main() {
       uri = `mongodb://127.0.0.1:${port}`;
     }
     const cases = [['vite-react', 'vite-react', 'Build a React + Vite site with an About page'], ['nextjs', 'nextjs', 'Build a Next.js MongoDB inventory with an About page'],
-      ['mern', 'mern', 'Build a MERN inventory with an About page'], ['events', 'mern', 'Build a MERN event check-in app']];
+      ['mern', 'mern', 'Build a MERN inventory with an About page'], ['events', 'mern', 'Build a MERN event check-in app'],
+      ['studio', 'mern', 'Build Fieldwork Studio for clients and projects']];
     const results = await Promise.all(cases.map(([name, choice, prompt]) => buildProject({ projectPath: path.join(root, name), choice, prompt }, {
-      approve: async () => true, onProgress: message => console.log(`${name}: ${message}`)
+      approve: async () => true, onProgress: message => console.log(`${name}: ${message}`),
+      propose: name === 'studio' ? async input => {
+        const { example } = JSON.parse(input);
+        example.title = 'Fieldwork Studio';
+        example.pages[0].heading = 'Fieldwork Studio';
+        example.pages[0].body = 'A working space for client briefs, exhibition projects, and delivery milestones.';
+        example.layout = 'studio';
+        example.pages[0].sections.push({ type: 'faq', heading: 'Project questions', items: [
+          { title: 'How do I track a project?', body: 'Record the work and choose a project phase.' }
+        ] });
+        return JSON.stringify(example);
+      } : undefined
     })));
     for (const result of results) assert.equal(result.status, 'verified', result.error);
+    assert.equal(results[4].planSource, 'ai');
     browser = await chromium.launch({ executablePath: process.env.BUILDER_CHROMIUM || undefined });
     const vite = await startApp(results[0], uri, 'unused', await freePort());
     const page = await browser.newPage();
@@ -180,6 +255,7 @@ async function main() {
     await stop(events.child);
     await eventPage.close();
     console.log('mern event check-in: separate prompt, fields, route, and persisted boolean passed');
+    await exerciseStudio(browser, results[4], uri, root);
     const devWeb = await freePort();
     const devApi = await freePort();
     const dev = launch(process.execPath, ['--env-file-if-exists=.env', 'scripts/dev.mjs'], results[2].projectPath, {
@@ -191,6 +267,24 @@ async function main() {
       assert.deepEqual(await (await fetch(`${devUrl}/api/items`)).json(), []);
       console.log('mern development launcher: Vite serves the app and proxies API requests to Express and MongoDB');
     } finally { await stop(dev, true); }
+    if (process.env.BUILDER_LIVE_BLUEPRINT) {
+      const savedSpec = JSON.parse(await fs.readFile(process.env.BUILDER_LIVE_BLUEPRINT, 'utf8'));
+      const live = await buildProject({ projectPath: path.join(root, 'local-model-output'), savedSpec }, { approve: async () => true });
+      assert.equal(live.status, 'verified', live.error);
+      const app = await startApp(live, uri, 'unused', await freePort());
+      const modelPage = await browser.newPage();
+      try {
+        for (const route of savedSpec.pages) {
+          const response = await modelPage.goto(`${app.url}${route.route}`);
+          assert.equal(response.status(), 200);
+          await modelPage.getByRole('heading', { name: route.heading, exact: true, level: 1 }).waitFor();
+        }
+        console.log(`Local model blueprint: production build and ${savedSpec.pages.length} browser routes passed`);
+      } finally {
+        await modelPage.close();
+        await stop(app.child);
+      }
+    }
   } finally {
     await browser?.close();
     await Promise.all([...children].map(stop));

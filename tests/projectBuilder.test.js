@@ -2,7 +2,8 @@ const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
 const { buildProject } = require('../src/builder/buildProject');
-const { planProject, selectStack } = require('../src/builder/projectSpec');
+const { planProject, selectStack, restoreSpec } = require('../src/builder/projectSpec');
+const { describeApi } = require('../src/builder/blueprintArtifacts');
 const { installBundled } = require('../src/registry/bundledComponents');
 
 let root;
@@ -29,7 +30,7 @@ test('sends the actual request to the single optional planner and keeps its data
   const result = await planProject({ prompt: 'Build a MERN event check-in for Community workshop', title: 'fixture', propose });
   expect(propose).toHaveBeenCalledTimes(1);
   expect(result.source).toBe('ai');
-  expect(result.spec).toMatchObject({ title: 'Community workshop', stack: 'mern', entity: { slug: 'attendees' } });
+  expect(result.spec).toMatchObject({ title: 'Community workshop', stack: 'mern', entities: [{ slug: 'attendees' }] });
   expect(result.spec.files).toBeUndefined();
 });
 
@@ -47,6 +48,55 @@ test('uses a valid local plan when the model response has conflicting routes', a
 
 test('rejects an unavailable capability and includes the reason', async () => {
   await expect(planProject({ prompt: 'MERN inventory with payments', title: 'fixture' })).rejects.toThrow('separate implementation');
+});
+
+test('builds a related client and project blueprint with a table, selection field, and live metric', async () => {
+  const { spec } = await planProject({ prompt: 'MERN studio with clients and projects', title: 'Fixture' });
+  expect(spec).toMatchObject({ version: 2, layout: 'workspace', entities: [{ slug: 'clients' }, { slug: 'projects', view: 'table', fields: [
+    { key: 'name' }, { key: 'client', type: 'relation', collection: 'clients' }, { key: 'phase', type: 'select', options: ['Brief', 'Design', 'Delivered'] }
+  ] }] });
+  expect(spec.pages[0].sections[0]).toMatchObject({ type: 'metrics', collections: ['projects'] });
+  const api = describeApi(spec);
+  expect(api.paths['/api/projects'].post.requestBody.content['application/json'].schema.properties.phase.enum).toEqual(['Brief', 'Design', 'Delivered']);
+  expect(api.paths['/api/clients/{id}'].delete.responses[204].description).toBe('Archived');
+});
+
+test('rejects circular required relationships and external page actions in model output', async () => {
+  const prompt = 'MERN studio with clients and projects';
+  const cycle = await planProject({ prompt, title: 'Fixture', propose: async input => {
+    const { example } = JSON.parse(input);
+    example.entities[0].fields.push({ key: 'parent', label: 'Project', type: 'relation', collection: 'projects' });
+    return JSON.stringify(example);
+  } });
+  expect(cycle.source).toBe('template');
+  const injection = await planProject({ prompt, title: 'Fixture', propose: async input => {
+    const { example } = JSON.parse(input);
+    example.pages[0].action = { label: 'Visit', route: 'https://example.com' };
+    return JSON.stringify(example);
+  } });
+  expect(injection.source).toBe('template');
+});
+
+test('migrates an existing single-collection checkpoint', () => {
+  const spec = restoreSpec({ version: 1, title: 'Tasks', description: 'Track pending tasks.', stack: 'mern', pages: [
+    { route: '/', label: 'Overview', heading: 'Tasks', body: 'Review what to do next.' }
+  ], entity: { slug: 'tasks', label: 'Task', fields: [{ key: 'name', label: 'Name', type: 'text' }] } });
+  expect(spec).toMatchObject({ version: 2, entities: [{ slug: 'tasks', view: 'cards' }] });
+});
+
+test('accepts edits to the approved blueprint without a model call and revalidates the stack', async () => {
+  const projectPath = path.join(root, 'editorial');
+  const result = await buildProject({ projectPath, prompt: 'React site', install: false }, {
+    approve: async ({ spec }) => ({ spec: { ...spec, title: 'Edited project', layout: 'editorial' } })
+  });
+  expect(result).toMatchObject({ status: 'prepared', planSource: 'edited', projectType: 'vite-react' });
+  const document = await fs.readFile(path.join(projectPath, 'docs', 'blueprint.md'), 'utf8');
+  expect(document).toContain('Edited project');
+  expect(document).toContain('React + Vite');
+  const conflicting = await buildProject({ projectPath: path.join(root, 'conflict'), prompt: 'React site', install: false }, {
+    approve: async ({ spec }) => ({ spec: { ...spec, stack: 'mern' } })
+  });
+  expect(conflicting).toMatchObject({ status: 'failed', error: 'Select a different stack at the start of a new build.' });
 });
 
 test('prepared React output contains Vite and records that verification is pending', async () => {

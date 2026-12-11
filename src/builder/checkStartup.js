@@ -46,8 +46,8 @@ async function checkStartup(cwd, spec, signal) {
       const health = await request('/api/health');
       if (!health.ok || (await health.json()).status !== 'ok') throw new Error('Generated API did not pass its health check.');
     }
-    if (spec.entity) {
-      const invalidId = await request(`/api/${spec.entity.slug}/invalid-id`);
+    for (const entity of spec.entities) {
+      const invalidId = await request(`/api/${entity.slug}/invalid-id`);
       if (invalidId.status !== 400 || typeof (await invalidId.json()).error !== 'string') {
         throw new Error(`Generated records endpoint did not pass its startup check. ${output}`);
       }

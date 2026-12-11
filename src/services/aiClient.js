@@ -100,7 +100,9 @@ class AIClient {
       temperature = 0.7,
       signal,
       timeout,
+      ollamaTimeout,
       json = false,
+      jsonSchema,
       quiet = false,
       allowFallback = true
     } = options;
@@ -109,12 +111,15 @@ class AIClient {
     const cancel = () => controller.abort(signal.reason);
     if (signal?.aborted) cancel();
     else signal?.addEventListener('abort', cancel, { once: true });
-    const timer = timeout && setTimeout(() => controller.abort(new Error('AI request timed out.')), timeout);
+    let timer;
     let streamed = false;
     const onData = onChunk && (chunk => { streamed = true; onChunk(chunk); });
-    const requestOptions = { temperature, json, signal: signal || timeout ? controller.signal : undefined };
+    const requestOptions = { temperature, json, jsonSchema, signal: signal || timeout || ollamaTimeout ? controller.signal : undefined };
     const run = async selected => {
       controller.signal.throwIfAborted();
+      clearTimeout(timer);
+      const deadline = selected === 'ollama' ? ollamaTimeout ?? timeout : timeout;
+      if (deadline) timer = setTimeout(() => controller.abort(new Error('AI request timed out.')), deadline);
       const generate = selected === 'ollama' ? this._generateWithOllama : this._generateWithGemini;
       const response = await generate.call(this, prompt, systemPrompt, maxTokens, stream, onData, requestOptions);
       controller.signal.throwIfAborted();
@@ -196,7 +201,7 @@ class AIClient {
    * Generate response using Ollama
    * @private
    */
-  async _generateWithOllama(prompt, systemPrompt, maxTokens, stream, onChunk, { temperature, signal, json }) {
+  async _generateWithOllama(prompt, systemPrompt, maxTokens, stream, onChunk, { temperature, signal, json, jsonSchema }) {
     let client = this.ollamaClient;
     if (signal) {
       const { endpoint } = configManager.getOllamaConfig();
@@ -223,7 +228,7 @@ class AIClient {
         model: model,
         prompt: fullPrompt,
         stream: true,
-        ...(json ? { format: 'json' } : {}),
+        ...(json || jsonSchema ? { format: jsonSchema || 'json' } : {}),
         options: { num_predict: maxTokens, temperature }
       });
 
@@ -241,7 +246,7 @@ class AIClient {
         model: model,
         prompt: fullPrompt,
         stream: false,
-        ...(json ? { format: 'json' } : {}),
+        ...(json || jsonSchema ? { format: jsonSchema || 'json' } : {}),
         options: { num_predict: maxTokens, temperature }
       });
 

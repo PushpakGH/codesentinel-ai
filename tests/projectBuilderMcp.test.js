@@ -5,6 +5,7 @@ jest.mock('../src/builder/vscodeBuilder', () => ({ runBuilder: jest.fn() }));
 
 const { runBuilder } = require('../src/builder/vscodeBuilder');
 const { handleToolCall } = require('../src/mcp/toolHandlers');
+const { handleResourceRead } = require('../src/mcp/resourceHandlers');
 
 test('MCP forwards the selected stack and returns the actual builder status', async () => {
   const events = new EventEmitter();
@@ -24,4 +25,18 @@ test('MCP registry search awaits results and prioritizes exact bundled component
   const result = await handleToolCall('search_components', { query: 'button' }, new EventEmitter());
   expect(result.top_matches[0]).toMatchObject({ name: 'button', registry: 'codesentinel', installation: 'bundled' });
   expect(result.top_matches.length).toBeGreaterThan(1);
+});
+
+test('MCP publishes blueprint resources and can build the exact reviewed version', async () => {
+  const events = new EventEmitter();
+  const concepts = await handleResourceRead('codesentinel://builder/design-patterns');
+  const guide = JSON.parse(concepts.contents[0].text);
+  expect(guide.layouts.studio).toBeDefined();
+  expect(guide.sections.metrics).toBeDefined();
+  const preview = await handleToolCall('plan_project', { prompt: 'MERN clients and projects' }, events);
+  expect(preview.spec.entities.map(entity => entity.slug)).toEqual(['clients', 'projects']);
+  expect(preview.markdown).toContain('/api/projects');
+  runBuilder.mockClear();
+  await handleToolCall('generate_project', { blueprint: preview.spec, projectPath: '/new/studio' }, events);
+  expect(runBuilder.mock.calls[0][0].savedSpec).toEqual(preview.spec);
 });

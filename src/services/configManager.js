@@ -169,8 +169,10 @@ ${patterns}
 
   getOllamaConfig() {
      const config = vscode.workspace.getConfiguration('codeSentinel');
+    const baseUrl = config.inspect('ollamaBaseUrl');
+    const configured = baseUrl?.workspaceFolderValue ?? baseUrl?.workspaceValue ?? baseUrl?.globalValue;
      return {
-        endpoint: config.get('ollamaEndpoint', 'http://127.0.0.1:11434'),
+        endpoint: configured ?? config.get('ollamaEndpoint') ?? config.get('ollamaBaseUrl', 'http://127.0.0.1:11434'),
         model: config.get('ollamaModel', 'llama3')
      };
   }

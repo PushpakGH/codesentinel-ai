@@ -1,0 +1,152 @@
+'use client';
+
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { project, type CollectionSpec, type Entry, type Field, type Value, type Values } from './model';
+
+export async function request<T>(path: string, options?: RequestInit): Promise<T> {
+  const response = await fetch(path, options);
+  if (response.status === 204) return undefined as T;
+  const body = await response.json().catch(() => null);
+  if (!response.ok || body === null) throw new Error(body?.error || 'The request failed. Try again.');
+  return body;
+}
+
+type Choices = Record<string, { id: string; title: string }[]>;
+
+function RecordInput({ field, value, options, change }: { field: Field; value: Value; options: Choices; change: (value: Value) => void }) {
+  if (field.type === 'boolean') return <input type="checkbox" checked={Boolean(value)} onChange={event => change(event.target.checked)} />;
+  if (field.type === 'select' || field.type === 'relation') {
+    const items = field.type === 'select' ? field.options.map(title => ({ id: title, title })) : (options[field.collection] || []);
+    const missing = Boolean(value) && !items.some(item => item.id === value);
+    return <select aria-label={field.label} required value={String(value)} onChange={event => change(event.target.value)}>
+      <option value="">Choose {field.label.toLowerCase()}</option>
+      {missing && <option value={String(value)}>Previously linked record</option>}
+      {items.map(item => <option value={item.id} key={item.id}>{item.title}</option>)}
+    </select>;
+  }
+  return <input type={field.type} required maxLength={field.type === 'text' ? 400 : undefined} step={field.type === 'number' ? 'any' : undefined}
+    value={String(value)} onChange={event => change(field.type === 'number' && event.target.value !== '' ? event.target.valueAsNumber : event.target.value)} />;
+}
+
+export default function Records({ entity }: { entity: CollectionSpec }) {
+  const { fields, label, slug } = entity;
+  const endpoint = `/api/${slug}`;
+  const initial = () => Object.fromEntries(fields.map(field => [field.key, field.type === 'boolean' ? false : '']));
+  const [entries, setEntries] = useState<Entry[]>([]);
+  const [choices, setChoices] = useState<Choices>({});
+  const [values, setValues] = useState<Values>(initial);
+  const [editing, setEditing] = useState<Entry | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [query, setQuery] = useState('');
+  const form = useRef<HTMLFormElement>(null);
+
+  const load = useCallback(async (signal?: AbortSignal) => {
+    setLoading(true);
+    setError('');
+    try {
+      const related = new Set(fields.flatMap(field => field.type === 'relation' ? [field.collection] : []));
+      const [records, references] = await Promise.all([request<Entry[]>(endpoint, { signal }), Promise.all([...related].map(async collection => {
+        const records = await request<Entry[]>(`/api/${collection}`, { signal });
+        const nameField = project.entities.find(item => item.slug === collection)?.fields.find(field => field.type === 'text')?.key;
+        return [collection, records.map(record => ({ id: record.id, title: String(record.values[nameField || ''] || record.id) }))] as const;
+      }))]);
+      setEntries(records);
+      setChoices(Object.fromEntries(references));
+    } catch (err) { if (!signal?.aborted) setError((err as Error).message); }
+    finally { if (!signal?.aborted) setLoading(false); }
+  }, [endpoint, fields]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void load(controller.signal);
+    return () => controller.abort();
+  }, [load]);
+
+  function reset() { setEditing(null); setValues(initial()); }
+
+  function edit(entry: Entry) {
+    setEditing(entry); setValues(entry.values); setError(''); setNotice('');
+    form.current?.querySelector<HTMLElement>('input, select')?.focus();
+  }
+
+  async function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const body = editing ? Object.fromEntries(Object.entries(values).filter(([key, value]) => value !== editing.values[key])) : values;
+    if (!Object.keys(body).length) { reset(); return; }
+    setPending(true); setError(''); setNotice('');
+    try {
+      const entry = await request<Entry>(editing ? `${endpoint}/${editing.id}` : endpoint, {
+        method: editing ? 'PATCH' : 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
+      });
+      setEntries(current => editing ? current.map(item => item.id === editing.id ? entry : item) : [entry, ...current]);
+      setNotice(`${label} saved.`);
+      reset();
+    } catch (err) { setError((err as Error).message); }
+    finally { setPending(false); }
+  }
+
+  async function remove(id: string) {
+    setPending(true); setError(''); setNotice('');
+    try {
+      await request(`${endpoint}/${id}`, { method: 'DELETE' });
+      setEntries(current => current.filter(entry => entry.id !== id));
+      if (editing?.id === id) reset();
+      setNotice(`${label} deleted.`);
+    } catch (err) { setError((err as Error).message); }
+    finally { setPending(false); }
+  }
+
+  function display(entry: Entry, field: Field) {
+    const value = entry.values[field.key];
+    if (field.type === 'boolean') return value ? 'Yes' : 'No';
+    if (field.type === 'relation') return choices[field.collection]?.find(item => item.id === value)?.title || 'Unavailable record';
+    return String(value ?? '');
+  }
+
+  function recordActions(entry: Entry) {
+    return <div className="actions"><button className="secondary" disabled={pending} onClick={() => edit(entry)}>Edit</button>
+      <button className="danger" disabled={pending} onClick={() => void remove(entry.id)}>Delete</button></div>;
+  }
+
+  const filter = query.trim().toLowerCase();
+  const visible = entries.filter(entry => !filter || fields.some(field => display(entry, field).toLowerCase().includes(filter)));
+  return <div className="workspace">
+    <section className="panel">
+      <h2>{editing ? `Edit ${label.toLowerCase()}` : `Add ${label.toLowerCase()}`}</h2>
+      <form ref={form} onSubmit={save}>
+        {fields.map(field => <div key={field.key}>
+          <label className={field.type === 'boolean' ? 'checkbox' : ''}>
+            <span>{field.label}</span>
+            <RecordInput field={field} value={values[field.key] ?? ''} options={choices} change={value => setValues(current => ({ ...current, [field.key]: value }))} />
+          </label>
+          {!loading && field.type === 'relation' && !choices[field.collection]?.length &&
+            <a className="field-help" href={`/${field.collection}`}>Add a related record</a>}
+        </div>)}
+        <div className="actions"><button disabled={pending || loading} type="submit">{editing ? 'Save changes' : `Add ${label.toLowerCase()}`}</button>
+          {editing && <button className="secondary" disabled={pending} type="button" onClick={reset}>Cancel edit</button>}</div>
+      </form>
+    </section>
+    <section className="panel results" aria-label="Saved records" aria-busy={loading}>
+      <div className="results-heading"><h2>Saved records</h2>
+        {entries.length > 0 && <input type="search" aria-label="Filter records" placeholder="Filter records" value={query} onChange={event => setQuery(event.target.value)} />}</div>
+      {notice && <p role="status">{notice}</p>}
+      {error && <p role="alert" className="error">{error}</p>}
+      {loading ? <p role="status">Loading records…</p> : error && entries.length === 0
+        ? <button className="secondary" onClick={() => void load()}>Try again</button>
+        : entries.length === 0 && <p className="muted">Your saved records will appear here.</p>}
+      {filter && visible.length === 0 && entries.length > 0 && <p role="status">No records match your filter.</p>}
+      {visible.length > 0 && (entity.view === 'table' ? <div className="table-scroll" tabIndex={0} role="region" aria-label={`${label} table`}>
+        <table><thead><tr>{fields.map(field => <th key={field.key} scope="col">{field.label}</th>)}<th scope="col">Actions</th></tr></thead>
+          <tbody>{visible.map(entry => <tr key={entry.id}>{fields.map(field => <td key={field.key}>{display(entry, field)}</td>)}<td>{recordActions(entry)}</td></tr>)}</tbody></table>
+      </div> : <ul className="record-list">
+        {visible.map(entry => <li key={entry.id}>
+          <dl>{fields.map(field => <div key={field.key}><dt>{field.label}</dt><dd>{display(entry, field)}</dd></div>)}</dl>
+          {recordActions(entry)}
+        </li>)}
+      </ul>)}
+    </section>
+  </div>;
+}

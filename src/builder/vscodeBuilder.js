@@ -1,12 +1,13 @@
 const vscode = require('vscode');
 const { buildProject } = require('./buildProject');
 const { STACKS } = require('./projectSpec');
+const { describeBlueprint } = require('./blueprintArtifacts');
 
 async function runBuilder(request, onProgress) {
   if (!vscode.workspace.isTrusted) return { status: 'failed', success: false, error: 'Trust the workspace before building a project.' };
   const settings = vscode.workspace.getConfiguration('codeSentinel');
   const install = settings.get('autoInstallDependencies', true);
-  const useAI = settings.get('projectBuilderUseAI', false);
+  const useAI = request.planner ? request.planner === 'ai' : settings.get('projectBuilderUseAI', false);
   return vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: 'Building project', cancellable: true }, async (progress, token) => {
     const controller = new AbortController();
     const cancellation = token.onCancellationRequested(() => controller.abort());
@@ -17,17 +18,30 @@ async function runBuilder(request, onProgress) {
         signal: controller.signal,
         approve: async ({ spec, source, notice }, destination, willInstall) => {
           const details = [
-            destination, `${STACKS[spec.stack]} · ${source === 'ai' ? 'AI plan' : 'Starter plan'}`,
+            destination, `${STACKS[spec.stack]} · ${spec.layout} · ${source === 'ai' ? 'AI blueprint' : 'Local blueprint'}`,
             `Pages: ${spec.pages.map(page => page.route).join(', ')}`,
-            spec.entity ? `Database: MongoDB · ${spec.entity.label} · ${spec.entity.fields.map(field => field.label).join(', ')}` : 'Scope: informational pages',
-            willInstall ? 'Install locked dependencies, check types, build, and start the app for a local check.' : 'Write source files. Install and verification are disabled in settings.',
+            spec.entities.length ? `MongoDB collections: ${spec.entities.map(entity => entity.slug).join(', ')}` : 'Scope: informational pages',
+            willInstall ? 'Install locked dependencies, check types, test contracts, build, and start the app for a local check.' : 'Write source files. Install and verification are disabled in settings.',
             notice
           ].filter(Boolean).join('\n');
-          return await vscode.window.showInformationMessage(`Build ${spec.title}?`, { modal: true, detail: details }, 'Build Project') === 'Build Project';
+          const choice = await vscode.window.showInformationMessage(`Build ${spec.title}?`, { modal: true, detail: details }, 'Build Project', 'Review Blueprint');
+          if (choice !== 'Review Blueprint') return choice === 'Build Project';
+          const preview = await vscode.workspace.openTextDocument({ language: 'markdown', content: describeBlueprint(spec) });
+          await vscode.window.showTextDocument(preview, { preview: true });
+          const followUp = await vscode.window.showInformationMessage(`Use this blueprint for ${spec.title}?`, 'Build Project', 'Edit Blueprint');
+          if (followUp !== 'Edit Blueprint') return followUp === 'Build Project';
+          const draft = await vscode.workspace.openTextDocument({ language: 'json', content: JSON.stringify(spec, null, 2) });
+          await vscode.window.showTextDocument(draft, { preview: false });
+          if (await vscode.window.showInformationMessage('Edit the blueprint in this editor, then validate it.', 'Validate and Build') !== 'Validate and Build') return false;
+          try { return { spec: JSON.parse(draft.getText()) }; }
+          catch { throw new Error('The edited blueprint contains invalid JSON.'); }
         },
-        propose: useAI ? (context, options) => require('../services/aiClient').generate(context, {
-          ...options, timeout: 30000, allowFallback: false, quiet: true, json: true
-        }) : undefined,
+        propose: useAI ? (context, options) => {
+          progress.report({ message: 'Waiting for the configured AI provider' });
+          return require('../services/aiClient').generate(context, {
+            ...options, timeout: 90000, ollamaTimeout: 240000, allowFallback: false, quiet: true, json: true
+          });
+        } : undefined,
         onProgress: (message, increment) => {
           progress.report({ message, increment });
           percent = Math.min(100, percent + increment);

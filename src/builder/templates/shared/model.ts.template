@@ -3,17 +3,24 @@ import data from './project.json' with { type: 'json' };
 export type Value = string | number | boolean;
 export type Values = Record<string, Value>;
 export type Entry = { id: string; values: Values; createdAt: string; updatedAt: string };
-type Field = { key: string; label: string; type: 'text' | 'number' | 'boolean' | 'date' };
-type Page = { route: string; label: string; heading: string; body: string };
+export type Field = { key: string; label: string } & (
+  { type: 'text' | 'number' | 'boolean' | 'date' } |
+  { type: 'select'; options: string[] } |
+  { type: 'relation'; collection: string }
+);
+export type CollectionSpec = { label: string; slug: string; fields: Field[]; view: 'cards' | 'table' };
+export type Section =
+  { type: 'metrics'; heading: string; collections: string[] } |
+  { type: 'features' | 'faq' | 'steps'; heading: string; items: { title: string; body: string }[] };
+type Page = { route: string; label: string; heading: string; body: string; sections: Section[]; action?: { label: string; route: string } };
 type Project = { title: string; description: string; pages: Page[]; databaseName: string;
-  entity: { label: string; slug: string; fields: Field[] } | null };
+  layout: 'editorial' | 'studio' | 'workspace'; entities: CollectionSpec[] };
 
 export const project = data as Project;
 
-export function parseValues(body: unknown, partial = false): Values | null {
-  if (!body || typeof body !== 'object' || Array.isArray(body) || !project.entity) return null;
+export function parseValues(body: unknown, fields: Field[], partial = false): Values | null {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return null;
   const entries = Object.entries(body);
-  const fields = project.entity.fields;
   if (!entries.length || (!partial && entries.length !== fields.length)) return null;
   const values: Values = {};
   for (const [key, input] of entries) {
@@ -31,6 +38,14 @@ export function parseValues(body: unknown, partial = false): Values | null {
       case 'boolean':
         if (typeof input !== 'boolean') return null;
         values[key] = input;
+        break;
+      case 'select':
+        if (typeof input !== 'string' || !field.options.includes(input)) return null;
+        values[key] = input;
+        break;
+      case 'relation':
+        if (typeof input !== 'string' || !/^[a-f\d]{24}$/i.test(input)) return null;
+        values[key] = input.toLowerCase();
         break;
       case 'date': {
         if (typeof input !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(input)) return null;

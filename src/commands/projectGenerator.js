@@ -36,6 +36,12 @@ async function generateProjectCommand() {
     ], { title: 'Project stack', ignoreFocusOut: true });
     if (!stack) return;
 
+    const preferAI = vscode.workspace.getConfiguration('codeSentinel').get('projectBuilderUseAI', false);
+    const ai = { label: 'AI blueprint', description: 'One request to the configured Gemini or Ollama provider', id: 'ai' };
+    const local = { label: 'Local blueprint', description: 'Uses the built-in patterns and spends zero API credits', id: 'template' };
+    const planner = await vscode.window.showQuickPick(preferAI ? [ai, local] : [local, ai], { title: 'How should the project be planned?', ignoreFocusOut: true });
+    if (!planner) return;
+
     // Step 2: Select folder location
     const folderUris = await vscode.window.showOpenDialog({
       canSelectFiles: false,
@@ -75,7 +81,7 @@ async function generateProjectCommand() {
 
     const projectPath = path.join(parentPath, projectName);
 
-    showBuildResult(await runBuilder({ prompt: userPrompt, projectPath, choice: stack.id }));
+    showBuildResult(await runBuilder({ prompt: userPrompt, projectPath, choice: stack.id, planner: planner.id }));
 
   } catch (error) {
     logger.error('Generate project command failed:', error);

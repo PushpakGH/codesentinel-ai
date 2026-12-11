@@ -1,6 +1,6 @@
 const fs = require('node:fs/promises');
 const path = require('node:path');
-const { planProject, validateSpec, SPEC_VERSION, STACKS } = require('./projectSpec');
+const { planProject, restoreSpec, validateSpec, SPEC_VERSION } = require('./projectSpec');
 const { writeTemplate } = require('./templateFiles');
 const { verifyProject } = require('./runNpm');
 const { checkStartup } = require('./checkStartup');
@@ -32,6 +32,7 @@ async function buildProject(request, { signal, onProgress = () => {}, approve, p
   let key;
   let reserved = false;
   let plan;
+  let checkpoint;
   try {
     signal?.throwIfAborted();
     destination = await reservePath(request.projectPath);
@@ -41,14 +42,18 @@ async function buildProject(request, { signal, onProgress = () => {}, approve, p
     reserved = true;
     onProgress('Preparing project plan', 5);
     if (request.savedSpec) {
-      if (request.savedSpec.version !== SPEC_VERSION || !Object.hasOwn(STACKS, request.savedSpec.stack)) throw new Error('Start a new build to use the current template version.');
-      plan = { spec: validateSpec(request.savedSpec, request.savedSpec, request.savedSpec.stack), source: 'checkpoint' };
+      plan = { spec: restoreSpec(request.savedSpec), source: 'checkpoint' };
     } else {
       plan = await planProject({ ...request, title: path.basename(destination).replace(/[-_]/g, ' '), signal, propose });
     }
     signal?.throwIfAborted();
-    if (!await approve?.(plan, destination, request.install !== false)) return { status: 'cancelled', success: false };
-    const checkpoint = { spec: plan.spec, projectPath: destination, templateVersion: SPEC_VERSION };
+    const approval = await approve?.(plan, destination, request.install !== false);
+    if (!approval) return { status: 'cancelled', success: false };
+    if (typeof approval === 'object') {
+      if (approval.spec?.stack !== plan.spec.stack) throw new Error('Select a different stack at the start of a new build.');
+      plan = { spec: validateSpec(approval.spec, plan.spec, plan.spec.stack), source: 'edited' };
+    }
+    checkpoint = { spec: plan.spec, projectPath: destination, templateVersion: SPEC_VERSION };
     await saveCheckpoint('in-progress', checkpoint);
     signal?.throwIfAborted();
     onProgress('Staging project files', 5);
@@ -73,13 +78,13 @@ async function buildProject(request, { signal, onProgress = () => {}, approve, p
     const status = verified ? 'verified' : 'prepared';
     await saveCheckpoint(status, checkpoint).catch(() => {});
     return { status, success: verified, projectPath: destination, projectType: plan.spec.stack, generatedFiles: files,
-      routes: [...plan.spec.pages.map(page => page.route), ...(plan.spec.entity ? [`/${plan.spec.entity.slug}`] : [])],
-      database: plan.spec.entity ? 'mongodb' : null, planSource: plan.source, notice: plan.notice,
-      validation: { success: verified, checks: verified ? ['npm ci', 'typecheck', 'build', 'server startup'] : [] },
-      nextSteps: [...(verified ? [] : ['npm ci --ignore-scripts']), ...(plan.spec.entity ? ['Start MongoDB or set MONGODB_URI in .env'] : []), 'npm run dev'] };
+      routes: [...plan.spec.pages.map(page => page.route), ...plan.spec.entities.map(entity => `/${entity.slug}`)],
+      database: plan.spec.entities.length ? 'mongodb' : null, planSource: plan.source, notice: plan.notice,
+      validation: { success: verified, checks: verified ? ['npm ci', 'typecheck', 'test:contract', 'build', 'server startup'] : [] },
+      nextSteps: [...(verified ? [] : ['npm ci --ignore-scripts']), ...(plan.spec.entities.length ? ['Start MongoDB or set MONGODB_URI in .env'] : []), 'npm run dev'] };
   } catch (error) {
     const status = signal?.aborted ? 'cancelled' : 'failed';
-    if (plan && destination && reserved) await saveCheckpoint(status, { spec: plan.spec, projectPath: destination, templateVersion: SPEC_VERSION }).catch(() => {});
+    if (checkpoint && reserved) await saveCheckpoint(status, checkpoint).catch(() => {});
     return { success: false, status, error: error.message, projectPath: destination };
   } finally {
     if (stage) await fs.rm(stage, { recursive: true, force: true }).catch(() => {});

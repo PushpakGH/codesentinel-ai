@@ -12,6 +12,8 @@ async function handleResourceRead(uri) {
   logger.info(`Reading resource: ${uri}`);
   
   try {
+    const blueprint = require('../builder/blueprintContext').resources[uri];
+    if (blueprint) return { contents: [{ uri, mimeType: 'application/json', text: JSON.stringify(blueprint, null, 2) }] };
     // Route based on URI prefix
     if (uri.startsWith('codesentinel://design-system/')) {
       return await handleDesignSystemResource(uri);
@@ -165,9 +167,10 @@ async function handleProjectResource(uri) {
         const project = vscode.workspace.isTrusted && global.projectHistoryProvider?.projects.find(entry => entry.path === current && entry.build);
         if (project) {
           const { spec } = project.build;
+          const entities = spec.entities || (spec.entity ? [spec.entity] : []);
           const data = { hasProject: true, status: project.status, projectType: spec.stack,
-            routes: [...spec.pages.map(page => page.route), ...(spec.entity ? [`/${spec.entity.slug}`] : [])],
-            database: spec.entity ? 'mongodb' : null };
+            routes: [...spec.pages.map(page => page.route), ...entities.map(entity => `/${entity.slug}`)],
+            database: entities.length ? 'mongodb' : null };
           return { contents: [{ uri, mimeType: 'application/json', text: JSON.stringify(data, null, 2) }] };
         }
         const projectSession = require('../services/projectSession');

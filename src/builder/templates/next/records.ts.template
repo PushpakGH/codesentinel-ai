@@ -23,7 +23,8 @@ async function records(request: Request, context: Context) {
       body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
     } catch { return Response.json({ error: 'Invalid JSON body.' }, { status: 400 }); }
   }
-  const result = await handleRecords(request.method, collection, id[0], body);
+  const summary = new URL(request.url).searchParams.get('summary') === '1';
+  const result = await handleRecords(request.method, collection, id[0], body, summary);
   return result.status === 204 ? new Response(null, { status: 204 }) : Response.json(result.body, { status: result.status });
 }
 

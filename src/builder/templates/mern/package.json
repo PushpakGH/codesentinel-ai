@@ -9,7 +9,8 @@
     "dev": "node --env-file-if-exists=.env scripts/dev.mjs",
     "build": "npm run build --workspace @generated/web",
     "start": "node --env-file-if-exists=.env apps/api/server.ts",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test:contract": "node --test scripts/contract.test.mjs"
   },
   "devDependencies": { "@types/node": "24.10.1", "typescript": "5.9.3" }
 }

@@ -1,0 +1,21 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { project, parseValues } from '__MODEL_PATH__';
+
+test('the blueprint has unique app routes and an overview', () => {
+  const routes = [...project.pages.map(page => page.route), ...project.entities.map(entity => `/${entity.slug}`)];
+  assert.ok(routes.includes('/'));
+  assert.equal(routes.length, new Set(routes).size);
+});
+
+for (const entity of project.entities) {
+  test(`${entity.slug} record contract`, () => {
+    const samples = { text: 'Sample record', number: 1.5, date: '2026-12-11', boolean: false, relation: '61a1f2a3b4c5d6e7f8123456' };
+    const fullRecord = Object.fromEntries(entity.fields.map(field => [field.key, field.type === 'select' ? field.options[0] : samples[field.type]]));
+    assert.deepEqual(parseValues(fullRecord, entity.fields), fullRecord);
+    const field = entity.fields[0];
+    assert.deepEqual(parseValues({ [field.key]: fullRecord[field.key] }, entity.fields, true), { [field.key]: fullRecord[field.key] });
+    assert.equal(parseValues({ ...fullRecord, extraField: 'unexpected' }, entity.fields), null);
+    assert.equal(parseValues({ [field.key]: null }, entity.fields, true), null);
+  });
+}

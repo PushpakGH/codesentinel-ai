@@ -217,6 +217,19 @@ class MCPServer extends EventEmitter {
       return {
         tools: [
           {
+            name: 'plan_project',
+            description: 'Preview a local project blueprint, including layout, routes, backend collections, and acceptance checks.',
+            annotations: { readOnlyHint: true, idempotentHint: true },
+            inputSchema: {
+              type: 'object',
+              properties: {
+                prompt: { type: 'string', maxLength: 6000 },
+                projectType: { type: 'string', enum: ['nextjs', 'vite-react', 'mern', 'auto'] }
+              },
+              required: ['prompt']
+            }
+          },
+          {
             name: 'generate_project',
             description: 'Build a Next.js, React and Vite, or MongoDB/Express/React/Node.js project from an approved plan in VS Code.',
             inputSchema: {
@@ -225,11 +238,15 @@ class MCPServer extends EventEmitter {
                 prompt: {
                   type: 'string',
                   maxLength: 6000,
-                  description: 'Natural language description of the project (e.g., "Build a SaaS landing page with pricing, testimonials, and hero section")',
+                  description: 'Natural language description of journeys, layout, and backend requirements',
                 },
                 projectPath: {
                   type: 'string',
                   description: 'Absolute path to a new project folder whose parent already exists.',
+                },
+                blueprint: {
+                  type: 'object',
+                  description: 'A versioned blueprint such as spec from plan_project. This preserves the previewed plan for approval.'
                 },
                 projectType: {
                   type: 'string',
@@ -237,7 +254,8 @@ class MCPServer extends EventEmitter {
                   description: 'Select a template explicitly or infer it from the description.',
                 }
               },
-              required: ['prompt', 'projectPath'],
+              required: ['projectPath'],
+              anyOf: [{ required: ['prompt'] }, { required: ['blueprint'] }],
             },
           },
           {
@@ -416,6 +434,7 @@ class MCPServer extends EventEmitter {
       
       return {
         resources: [
+          ...Object.entries(require('../builder/blueprintContext').resources).map(([uri, resource]) => ({ uri, name: resource.name, mimeType: 'application/json' })),
           {
             uri: 'codesentinel://design-system/layout-patterns',
             name: 'Layout Design Patterns',
