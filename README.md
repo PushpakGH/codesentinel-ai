@@ -163,6 +163,10 @@ At approval, choose **Review Design** to see a visual preview and change the pag
 
 MCP `plan_project` defaults to a local blueprint and accepts `planner: "ai"` for the configured provider. Pass its `spec` to `generate_project` as `blueprint` to build that plan after VS Code approval. Use `search_components` with `builder_only: true` to search the build-ready blocks. The shared catalog is available at `codesentinel://builder/component-catalog`, with design guidance and vetted upstream references. Bundled blocks ship with the generated app. External catalog entries provide source and setup references for separate installation.
 
+**AI blueprint with repair** adds at most one request after an invalid or incomplete model response. The builder uses validator feedback, retains a valid initial plan if correction fails, and asks for approval before writing files. `docs/build-report.json` records the approved plan fingerprint, planning requests, and the checks that passed or were skipped. Failed attempts keep their last report in Project History. Build verification checks direct routes, built JavaScript, and API responses without writing to the configured MongoDB.
+
+MCP also supports `planner: "ai-repair"` and `get_component_context` for up to eight exact catalog items. Results provide structured JSON and progress notifications. The active trusted project exposes its latest evidence through `codesentinel://project/build-report`.
+
 **Example Workflow:**
 
 1. **Start Command**

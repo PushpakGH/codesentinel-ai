@@ -6,6 +6,9 @@ jest.mock('../src/builder/vscodeBuilder', () => ({ runBuilder: jest.fn() }));
 const { runBuilder } = require('../src/builder/vscodeBuilder');
 const { handleToolCall } = require('../src/mcp/toolHandlers');
 const { handleResourceRead } = require('../src/mcp/resourceHandlers');
+const MCPServer = require('../src/mcp/server');
+const { Client } = require('@modelcontextprotocol/sdk/client/index.js');
+const { InMemoryTransport } = require('@modelcontextprotocol/sdk/inMemory.js');
 
 test('MCP forwards the selected stack and returns the actual builder status', async () => {
   const events = new EventEmitter();
@@ -51,4 +54,47 @@ test('MCP can search only components that render in Project Builder', async () =
   expect(catalog.blocks['command-header'].slot).toBe('hero');
   expect(catalog.blocks['canvas-grid'].slot).toBe('composition');
   expect(catalog.palettes.cobalt.label).toBe('Cobalt');
+});
+
+test('MCP wire protocol returns structured results, progress and prompt messages', async () => {
+  const server = new MCPServer({});
+  const client = new Client({ name: 'fixture', version: '1.0.0' });
+  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+  try {
+    expect(await server.initialize()).toBe(true);
+    await server.server.connect(serverTransport);
+    await client.connect(clientTransport);
+    const discovery = await client.listTools();
+    expect(discovery.tools.map(tool => tool.name)).toContain('get_component_context');
+    const progress = jest.fn();
+    const planned = await client.callTool({ name: 'plan_project', arguments: { prompt: 'Plan a MERN inventory' } },
+      undefined, { onprogress: progress });
+    expect(planned.isError).toBe(false);
+    expect(planned.structuredContent).toMatchObject({ status: 'planned', source: 'template', planning: { requests: 0 } });
+    expect(JSON.parse(planned.content[0].text)).toEqual(planned.structuredContent);
+    expect(progress.mock.calls.map(([item]) => item.progress)).toEqual([10, 100]);
+    const component = await client.callTool({ name: 'get_component_context', arguments: {
+      registry: 'codesentinel', components: ['canvas-grid', 'no-match']
+    } });
+    expect(component.structuredContent).toMatchObject({ components: [{ name: 'canvas-grid', installation: 'project-builder' }], unknown: ['no-match'] });
+    const prompts = await client.listPrompts();
+    expect(prompts.prompts.map(prompt => prompt.name)).toEqual(['create_dashboard', 'create_landing_page', 'create_blog']);
+    const prompt = await client.getPrompt({ name: 'create_landing_page', arguments: { productName: 'Community Garden' } });
+    expect(prompt.messages[0]).toMatchObject({ role: 'user', content: { type: 'text', text: expect.stringContaining('Community Garden') } });
+  } finally {
+    await client.close();
+    await server.server?.close();
+  }
+});
+
+test('MCP validates tool inputs before handlers run and rejects pre-cancelled calls', async () => {
+  const events = new EventEmitter();
+  runBuilder.mockClear();
+  await expect(handleToolCall('generate_project', { projectPath: '/new', prompt: 'Build inventory', planner: 'extra' }, events))
+    .rejects.toThrow('Invalid arguments');
+  expect(runBuilder).not.toHaveBeenCalled();
+  await expect(handleToolCall('get_component_context', { registry: '../private', components: ['button'] }, events))
+    .rejects.toThrow('Invalid arguments');
+  await expect(handleToolCall('plan_project', { prompt: 'Vite site' }, events, { signal: AbortSignal.abort() }))
+    .rejects.toThrow();
 });

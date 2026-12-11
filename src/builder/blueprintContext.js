@@ -82,6 +82,11 @@ const resources = {
   'codesentinel://builder/design-patterns': { name: 'Builder design patterns', layouts, sections, external, designGuidance },
   'codesentinel://builder/component-catalog': { name: 'Build-ready component catalog', blocks, palettes, schema: designSchema,
     references: external, upstreamComponents: searchDesignReferences('') },
+  'codesentinel://builder/harness': { name: 'Builder harness and verification',
+    planning: { local: 0, ai: 1, 'ai-repair': 'Up to two requests when the first returned plan needs correction' },
+    tools: ['plan_project', 'search_components', 'get_component_context', 'generate_project'],
+    workflow: ['Select a stack and plan', 'Review design and approve', 'Stage files', 'Verify commands and direct routes', 'Publish the project'],
+    evidence: 'Read docs/build-report.json or the active project build-report resource. Skipped checks are explicit.' },
   'codesentinel://builder/sdlc': { name: 'Builder SDLC and release checks', ...guidance, fieldExamples }
 };
 

@@ -101,6 +101,34 @@ test('uses a valid local plan when the model response has conflicting routes', a
   expect(result.spec.pages.map(page => page.route)).toEqual(['/']);
 });
 
+test('opt-in blueprint repair retries one validated deficiency using bounded feedback', async () => {
+  const propose = jest.fn(async input => {
+    const { example, correction } = JSON.parse(input);
+    if (!correction) return '{"pages":';
+    expect(correction).toBe('Return parseable JSON that matches the blueprint example.');
+    example.pages[0].sections.push({ type: 'composition', heading: 'Visit', nodes: [
+      { kind: 'copy', title: 'Start here', body: 'Read the details before walking the route.' }
+    ] });
+    return JSON.stringify(example);
+  });
+  const result = await planProject({ prompt: 'Build a React Vite visitor site with a custom composition', title: 'Fixture',
+    planner: 'ai-repair', propose });
+  expect(propose).toHaveBeenCalledTimes(2);
+  expect(result).toMatchObject({ source: 'ai', planning: { requests: 2, outcome: 'repaired' } });
+});
+
+test('repair avoids retrying a provider failure and preserves a valid first plan if repair fails', async () => {
+  const propose = jest.fn().mockRejectedValue(new Error('Provider unavailable'));
+  const request = { prompt: 'Build a React Vite site with a composition section', title: 'Fixture', planner: 'ai-repair' };
+  const offline = await planProject({ ...request, propose });
+  expect(offline.planning).toEqual({ requests: 1, outcome: 'fallback' });
+  expect(propose).toHaveBeenCalledTimes(1);
+  propose.mockClear().mockImplementationOnce(async input => JSON.stringify(JSON.parse(input).example));
+  const partial = await planProject({ ...request, propose });
+  expect(partial).toMatchObject({ source: 'ai', planning: { requests: 2, outcome: 'partial' } });
+  expect(partial.notice).toContain('custom composition');
+});
+
 test('rejects an unavailable capability and includes the reason', async () => {
   await expect(planProject({ prompt: 'MERN inventory with payments', title: 'fixture' })).rejects.toThrow('separate implementation');
 });
@@ -163,6 +191,10 @@ test('prepared React output contains Vite and records that verification is pendi
   const manifest = JSON.parse(await fs.readFile(path.join(projectPath, 'package.json'), 'utf8'));
   expect(manifest.devDependencies.vite).toBeDefined();
   expect(manifest.dependencies.next).toBeUndefined();
+  const evidence = JSON.parse(await fs.readFile(path.join(projectPath, 'docs/build-report.json'), 'utf8'));
+  expect(evidence).toEqual(result.report);
+  expect(evidence.plan).toMatchObject({ source: 'template', blueprintSha256: expect.stringMatching(/^[a-f0-9]{64}$/) });
+  expect(evidence.checks.find(step => step.check === 'build')).toMatchObject({ status: 'skipped' });
 });
 
 test('keeps the approved plan after a build failure and resumes without asking the model', async () => {
@@ -175,6 +207,7 @@ test('keeps the approved plan after a build failure and resumes without asking t
   expect(await fs.readdir(root)).toEqual([]);
   const [status, checkpoint] = saveCheckpoint.mock.calls.at(-1);
   expect(status).toBe('failed');
+  expect(checkpoint.report.checks.at(-1)).toMatchObject({ check: 'project verification', status: 'failed' });
   const propose = jest.fn();
   const retry = await buildProject({ projectPath, savedSpec: checkpoint.spec, install: false }, { approve: async () => true, propose });
   expect(retry).toMatchObject({ status: 'prepared', planSource: 'checkpoint', database: 'mongodb' });

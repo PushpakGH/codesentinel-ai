@@ -3,15 +3,17 @@ const { buildProject } = require('./buildProject');
 const { STACKS, proposeWithConfiguredProvider } = require('./projectSpec');
 const { describeBlueprint } = require('./blueprintArtifacts');
 
-async function runBuilder(request, onProgress) {
+async function runBuilder(request, onProgress, signal) {
   if (!vscode.workspace.isTrusted) return { status: 'failed', success: false, error: 'Trust the workspace before building a project.' };
   const settings = vscode.workspace.getConfiguration('codeSentinel');
   const install = settings.get('autoInstallDependencies', true);
-  const useAI = request.planner ? request.planner === 'ai' : settings.get('projectBuilderUseAI', false);
+  const useAI = request.planner ? ['ai', 'ai-repair'].includes(request.planner) : settings.get('projectBuilderUseAI', false);
   return vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: 'Building project', cancellable: true }, async (progress, token) => {
     const controller = new AbortController();
-    const cancellation = token.onCancellationRequested(() => controller.abort());
-    if (token.isCancellationRequested) controller.abort();
+    const cancel = () => controller.abort(signal?.reason);
+    const cancellation = token.onCancellationRequested(cancel);
+    signal?.addEventListener('abort', cancel, { once: true });
+    if (token.isCancellationRequested || signal?.aborted) cancel();
     try {
       let percent = 0;
       return await buildProject({ ...request, install }, {
@@ -51,6 +53,7 @@ async function runBuilder(request, onProgress) {
       });
     } finally {
       cancellation.dispose();
+      signal?.removeEventListener('abort', cancel);
     }
   });
 }
@@ -60,14 +63,25 @@ function showBuildResult(result) {
   if (result.status === 'failed') {
     const { logger } = require('../utils/logger');
     logger.error('Project build failed:', result.error);
-    void vscode.window.showErrorMessage((result.error || 'Project generation failed.').slice(0, 300), 'View Logs')
-      .then(action => { if (action === 'View Logs') logger.show(); });
+    void vscode.window.showErrorMessage((result.error || 'Project generation failed.').slice(0, 300),
+      'View Logs', ...(result.report ? ['Build Report'] : [])).then(action => {
+      if (action === 'View Logs') logger.show();
+      if (action === 'Build Report') return showBuildReport(result.report);
+    });
     return;
   }
   const label = result.status === 'prepared' ? 'Project files prepared. Install dependencies and verify the build.' : 'Project built, typechecked, and started successfully.';
   const message = [label, result.database && 'Start MongoDB or configure MONGODB_URI to use the records page.', result.notice].filter(Boolean).join(' ');
-  void vscode.window.showInformationMessage(message, 'Open Folder')
-    .then(action => { if (action === 'Open Folder') return vscode.commands.executeCommand('vscode.openFolder', vscode.Uri.file(result.projectPath), true); });
+  void vscode.window.showInformationMessage(message, 'Open Folder', ...(result.report ? ['Build Report'] : []))
+    .then(action => {
+      if (action === 'Open Folder') return vscode.commands.executeCommand('vscode.openFolder', vscode.Uri.file(result.projectPath), true);
+      if (action === 'Build Report') return showBuildReport(result.report);
+    });
 }
 
-module.exports = { runBuilder, showBuildResult };
+async function showBuildReport(report) {
+  const display = await vscode.workspace.openTextDocument({ language: 'json', content: JSON.stringify(report, null, 2) });
+  await vscode.window.showTextDocument(display, { preview: true });
+}
+
+module.exports = { runBuilder, showBuildResult, showBuildReport };

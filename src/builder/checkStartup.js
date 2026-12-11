@@ -41,27 +41,36 @@ async function checkStartup(cwd, spec, signal) {
       await delay(250, undefined, { signal });
     }
     if (!response?.ok) throw new Error(`Generated project did not serve its overview. ${output}`);
-    await response.body?.cancel();
+    const overview = await response.text();
+    const asset = overview.match(/<script\b[^>]*\bsrc="(\/(?!\/)[^"]+\.js(?:\?[^"]*)?)"/i)?.[1];
+    if (!asset) throw new Error('The overview did not include a built JavaScript asset.');
+    const script = await request(asset);
+    await script.body?.cancel();
+    if (!script.ok || !/javascript|ecmascript/.test(script.headers.get('content-type') || '')) {
+      throw new Error('The generated server did not serve the built JavaScript asset.');
+    }
     if (spec.stack !== 'vite-react') {
       const health = await request('/api/health');
       if (!health.ok || (await health.json()).status !== 'ok') throw new Error('Generated API did not pass its health check.');
     }
-    if (spec.stack === 'mern') {
-      const routes = [...spec.pages.map(page => page.route), ...spec.entities.map(entity => `/${entity.slug}`)];
-      for (const route of routes.filter(route => route !== '/')) {
-        const page = await request(route);
-        await page.body?.cancel();
-        if (!page.ok || !page.headers.get('content-type')?.includes('text/html')) {
-          throw new Error(`Generated app did not serve ${route} directly (HTTP ${page.status}).`);
-        }
+    const routes = [...spec.pages.map(page => page.route), ...spec.entities.map(entity => `/${entity.slug}`)];
+    for (const route of routes.filter(route => route !== '/')) {
+      signal?.throwIfAborted();
+      const page = await request(route);
+      await page.body?.cancel();
+      if (!page.ok || !page.headers.get('content-type')?.includes('text/html')) {
+        throw new Error(`Generated app did not serve ${route} directly (HTTP ${page.status}).`);
       }
     }
     for (const entity of spec.entities) {
+      signal?.throwIfAborted();
       const invalidId = await request(`/api/${entity.slug}/invalid-id`);
       if (invalidId.status !== 400 || typeof (await invalidId.json()).error !== 'string') {
         throw new Error(`Generated records endpoint did not pass its startup check. ${output}`);
       }
     }
+    return { evidence: { pagesServed: routes.length, builtJavaScriptServed: true, healthCheck: spec.stack !== 'vite-react',
+      validatedRecordRoutes: spec.entities.length } };
   } finally {
     if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
     await closed;

@@ -23,6 +23,8 @@ async function run() {
   assert.equal(JSON.parse(catalog.contents[0].text).blocks.poster.slot, 'hero');
   const results = await global.mcpServer.callTool('search_components', { query: 'dashboard', builder_only: true, slot: 'hero' });
   assert.equal(results.top_matches[0].name, 'command-header');
+  const details = await global.mcpServer.callTool('get_component_context', { registry: 'codesentinel', components: ['canvas-grid'] });
+  assert.equal(details.components[0].source, 'codesentinel://builder/component-catalog');
   if (process.env.CODESENTINEL_DESIGN_LOCAL_RESULT) {
     const planned = await global.mcpServer.callTool('plan_project', { projectType: 'vite-react', planner: 'ai', prompt:
       'Create Paper Current, a React and Vite exhibition site for print and book artists. Design a dark editorial site with a poster hero on / and a short visitor resource at /about. Use a composition section with an internal link to /about.' });
@@ -39,6 +41,10 @@ async function run() {
     const api = JSON.parse(await fs.readFile(path.join(projectPath, 'docs', 'openapi.json'), 'utf8'));
     assert.ok(api.paths['/api/projects']);
     assert.match(await fs.readFile(path.join(projectPath, 'apps/web/src/site.css'), 'utf8'), /--canvas: #f3f6ef/);
+    const evidence = JSON.parse(await fs.readFile(path.join(projectPath, build.reportPath), 'utf8'));
+    assert.equal(evidence.status, 'prepared');
+    assert.equal(evidence.plan.planning.requests, 0);
+    assert.ok(evidence.checks.some(check => check.check === 'MongoDB persistence' && check.status === 'skipped'));
 
     const reviewed = await global.mcpServer.callTool('review_code', { code: 'const count = ;', language: 'javascript', mode: 'local' });
     assert.equal(reviewed.status, 'complete');

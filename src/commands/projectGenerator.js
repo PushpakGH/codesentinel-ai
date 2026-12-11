@@ -38,8 +38,9 @@ async function generateProjectCommand() {
 
     const preferAI = vscode.workspace.getConfiguration('codeSentinel').get('projectBuilderUseAI', false);
     const ai = { label: 'AI blueprint and design', description: 'One request to the configured provider. Review or change the design before building.', id: 'ai' };
+    const repair = { label: 'AI blueprint with repair', description: 'Uses a second request only if the first plan fails validation or omits requested design.', id: 'ai-repair' };
     const local = { label: 'Local blueprint', description: 'Uses the built-in patterns and spends zero API credits', id: 'template' };
-    const planner = await vscode.window.showQuickPick(preferAI ? [ai, local] : [local, ai], { title: 'How should the project be planned?', ignoreFocusOut: true });
+    const planner = await vscode.window.showQuickPick(preferAI ? [ai, repair, local] : [local, ai, repair], { title: 'How should the project be planned?', ignoreFocusOut: true });
     if (!planner) return;
 
     // Step 2: Select folder location

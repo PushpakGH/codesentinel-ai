@@ -4,6 +4,7 @@ const { planProject, restoreSpec, validateSpec, SPEC_VERSION } = require('./proj
 const { writeTemplate } = require('./templateFiles');
 const { verifyProject } = require('./runNpm');
 const { checkStartup } = require('./checkStartup');
+const { createBuildReport, reportPath } = require('./buildReport');
 
 const active = new Set();
 
@@ -26,6 +27,7 @@ async function requireNewFolder(destination) {
 }
 
 async function buildProject(request, { signal, onProgress = () => {}, approve, propose, saveCheckpoint = async () => {}, verify = verifyProject, startup = checkStartup } = {}) {
+  const report = createBuildReport();
   let stage;
   let relocated;
   let destination;
@@ -33,6 +35,8 @@ async function buildProject(request, { signal, onProgress = () => {}, approve, p
   let reserved = false;
   let plan;
   let checkpoint;
+  const save = (status, evidence = report.snapshot(status)) => saveCheckpoint(status, { ...checkpoint, report: evidence });
+  const persistProgress = () => save('in-progress').catch(() => {});
   try {
     signal?.throwIfAborted();
     destination = await reservePath(request.projectPath);
@@ -41,51 +45,65 @@ async function buildProject(request, { signal, onProgress = () => {}, approve, p
     active.add(key);
     reserved = true;
     onProgress('Preparing project plan', 5);
-    if (request.savedSpec) {
-      plan = { spec: restoreSpec(request.savedSpec), source: 'checkpoint' };
-    } else {
-      plan = await planProject({ ...request, title: path.basename(destination).replace(/[-_]/g, ' '), signal, propose });
-    }
+    plan = await report.run('blueprint validation', () => request.savedSpec
+      ? { spec: restoreSpec(request.savedSpec), source: 'checkpoint', planning: { requests: 0 } }
+      : planProject({ ...request, title: path.basename(destination).replace(/[-_]/g, ' '), signal, propose }));
     signal?.throwIfAborted();
     const approval = await approve?.(plan, destination, request.install !== false);
-    if (!approval) return { status: 'cancelled', success: false };
+    if (!approval) return { status: 'cancelled', success: false, report: report.snapshot('cancelled') };
     if (typeof approval === 'object') {
       if (approval.spec?.stack !== plan.spec.stack) throw new Error('Select a different stack at the start of a new build.');
-      plan = { spec: validateSpec(approval.spec, plan.spec, plan.spec.stack), source: 'edited' };
+      plan = { ...plan, spec: validateSpec(approval.spec, plan.spec, plan.spec.stack), source: 'edited' };
     }
+    report.approved(plan.spec, plan.source, plan.planning);
     checkpoint = { spec: plan.spec, projectPath: destination, templateVersion: SPEC_VERSION };
-    await saveCheckpoint('in-progress', checkpoint);
+    await save('in-progress');
     signal?.throwIfAborted();
     onProgress('Staging project files', 5);
     stage = await fs.mkdtemp(path.join(path.dirname(destination), '.codesentinel-stage-'));
-    const files = await writeTemplate(stage, plan.spec, destination);
+    const files = await report.run('scaffold', () => writeTemplate(stage, plan.spec, destination));
+    await persistProgress();
     const verified = request.install !== false;
     if (verified) {
-      await verify(stage, signal, onProgress);
+      await report.run('project verification', () => verify(stage, signal, onProgress, async (check, action) => {
+        await report.run(check, action);
+        await persistProgress();
+      }));
       signal?.throwIfAborted();
       onProgress('Starting the generated app', 10);
       relocated = await fs.mkdtemp(path.join(path.dirname(destination), '.codesentinel-startup-'));
       const moved = path.join(relocated, 'project');
       await fs.rename(stage, moved);
       stage = moved;
-      await startup(stage, plan.spec, signal);
+      await report.run('server startup', () => startup(stage, plan.spec, signal));
+    } else {
+      for (const check of ['npm ci', 'typecheck', 'test:contract', 'build', 'server startup']) {
+        report.skipped(check, 'Install and verification were disabled.');
+      }
     }
+    if (plan.spec.entities.length) report.skipped('MongoDB persistence', 'Build verification leaves the database untouched.');
     signal?.throwIfAborted();
+    const status = verified ? 'verified' : 'prepared';
+    const evidence = report.snapshot(status);
+    await fs.writeFile(path.join(stage, reportPath), JSON.stringify(evidence, null, 2) + '\n');
+    files.push(reportPath);
     await requireNewFolder(destination);
+    signal?.throwIfAborted();
     await fs.rename(stage, destination);
     stage = undefined;
     onProgress('Project ready', 5);
-    const status = verified ? 'verified' : 'prepared';
-    await saveCheckpoint(status, checkpoint).catch(() => {});
+    await save(status, evidence).catch(() => {});
     return { status, success: verified, projectPath: destination, projectType: plan.spec.stack, generatedFiles: files,
       routes: [...plan.spec.pages.map(page => page.route), ...plan.spec.entities.map(entity => `/${entity.slug}`)],
       database: plan.spec.entities.length ? 'mongodb' : null, planSource: plan.source, notice: plan.notice,
-      validation: { success: verified, checks: verified ? ['npm ci', 'typecheck', 'test:contract', 'build', 'server startup'] : [] },
+      report: evidence, reportPath,
+      validation: { success: verified, checks: evidence.checks.filter(step => step.status === 'passed' &&
+        ['npm ci', 'typecheck', 'test:contract', 'build', 'server startup'].includes(step.check)).map(step => step.check) },
       nextSteps: [...(verified ? [] : ['npm ci --ignore-scripts']), ...(plan.spec.entities.length ? ['Start MongoDB or set MONGODB_URI in .env'] : []), 'npm run dev'] };
   } catch (error) {
     const status = signal?.aborted ? 'cancelled' : 'failed';
-    if (checkpoint && reserved) await saveCheckpoint(status, checkpoint).catch(() => {});
-    return { success: false, status, error: error.message, projectPath: destination };
+    if (checkpoint && reserved) await save(status).catch(() => {});
+    return { success: false, status, error: error.message, projectPath: destination, report: report.snapshot(status) };
   } finally {
     if (stage) await fs.rm(stage, { recursive: true, force: true }).catch(() => {});
     if (relocated) await fs.rmdir(relocated).catch(() => {});

@@ -1,0 +1,34 @@
+const { createHash, randomUUID } = require('node:crypto');
+
+const reportPath = 'docs/build-report.json';
+
+function createBuildReport() {
+  const id = randomUUID();
+  const started = Date.now();
+  const checks = [];
+  let plan;
+
+  return {
+    approved(spec, source, planning) {
+      plan = { source, blueprintSha256: createHash('sha256').update(JSON.stringify(spec)).digest('hex'), planning };
+    },
+    async run(check, operation) {
+      const time = Date.now();
+      try {
+        const result = await operation();
+        checks.push({ check, status: 'passed', durationMs: Date.now() - time, ...(result?.evidence ? { evidence: result.evidence } : {}) });
+        return result;
+      } catch (error) {
+        checks.push({ check, status: 'failed', durationMs: Date.now() - time });
+        throw error;
+      }
+    },
+    skipped(check, reason) { checks.push({ check, status: 'skipped', reason }); },
+    snapshot(status) {
+      return { version: 1, id, status, startedAt: new Date(started).toISOString(), durationMs: Date.now() - started,
+        ...(plan ? { plan } : {}), checks: checks.slice() };
+    }
+  };
+}
+
+module.exports = { createBuildReport, reportPath };

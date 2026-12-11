@@ -91,7 +91,7 @@ const AVAILABLE_REGISTRIES = [
 
 class UniversalRegistry {
   constructor() {
-    this.registryData = {};
+    this.registryData = Object.create(null);
     this.searchEngine = null;
     this.initialized = false;
     this.loadingPromise = null;
@@ -116,6 +116,7 @@ class UniversalRegistry {
   // OLD: _loadRegistryData removed. We load lazily now.
 
   async getRegistryData(registryId) {
+    if (!AVAILABLE_REGISTRIES.some(registry => registry.id === registryId)) return { components: [] };
     if (!this.initialized) await this.initialize();
     
     // 1. Return cached if exists
@@ -148,7 +149,7 @@ class UniversalRegistry {
    * This is the trade-off of lazy loading.
    */
   async ensureAllRegistriesLoaded() {
-     const registries = ['shadcn', 'daisyui', 'magicui', 'aceternity', 'motion-primitives'];
+     const registries = AVAILABLE_REGISTRIES.filter(item => item.supported).map(item => item.id);
      await Promise.all(registries.map(id => this.getRegistryData(id)));
      
      // Now populate search engine if not already done

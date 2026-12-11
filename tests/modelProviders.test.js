@@ -8,6 +8,7 @@ const configManager = require('../src/services/configManager');
 const { chatEndpoint } = require('../src/services/providerConfig');
 const { reviewSource } = require('../src/review/reviewEngine');
 const { proposeFix } = require('../src/review/fixEngine');
+const { generateTestsForCode } = require('../src/commands/testGenerator');
 
 const fixture = '// Return the sum of a and b.\nfunction add(a, b) {\n  return a - b;\n}\n';
 const correction = fixture.replace('a - b', 'a + b');
@@ -28,6 +29,16 @@ beforeEach(async () => {
 });
 
 afterEach(() => jest.restoreAllMocks());
+
+test('the reusable test-generation tool returns draft code and blocks potential credentials', async () => {
+  Object.assign(mockSettings, { modelProvider: 'openai-compatible', openAICompatibleModel: 'fixture',
+    openAICompatibleBaseUrl: 'http://127.0.0.1:1234/v1' });
+  fetchMock.mockResolvedValueOnce(completion("```javascript\ntest('sum', () => expect(1 + 2).toBe(3));\n```"));
+  await expect(generateTestsForCode(correction, 'javascript', 'auto')).resolves.toBe("test('sum', () => expect(1 + 2).toBe(3));");
+  await expect(generateTestsForCode('const password = "fixture-only-long-password";', 'javascript', 'auto')).rejects.toThrow('Redact');
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+  expect(fetchMock.mock.calls[0][1].body).toContain('using jest');
+});
 
 test.each([
   ['openrouter', 'openRouterModel', 'https://openrouter.ai/api/v1/chat/completions'],

@@ -51,7 +51,7 @@ async function writeTemplate(destination, spec, projectPath) {
     [`${modelDir}/project.json`]: JSON.stringify({ ...spec, databaseName }, null, 2) + '\n',
     'docs/blueprint.md': describeBlueprint(spec),
     'scripts/contract.test.mjs': (await fs.readFile(path.join(templates, 'shared/contract-test.mjs.template'), 'utf8')).replace('__MODEL_PATH__', `../${model}`),
-    'AGENTS.md': '# Generated project guidance\n\nUse `docs/blueprint.md` to understand routes, data, and user journeys. Keep API documentation aligned with changes using `docs/openapi.json` when present. Run `npm run typecheck`, `npm run test:contract`, and `npm run build` before handoff. Start the app locally and verify the changed journey.\n',
+    'AGENTS.md': '# Generated project guidance\n\nUse `docs/blueprint.md` to understand routes, data, and user journeys. Read `docs/build-report.json` for the initial build evidence and skipped checks. Keep API documentation aligned with changes using `docs/openapi.json` when present. Run `npm run typecheck`, `npm run test:contract`, and `npm run build` before handoff. Start the app locally and verify the changed journey.\n',
     '.gitignore': 'node_modules/\n.next/\ndist/\n.env\n.env.*\n!.env.example\n*.tsbuildinfo\n',
     'README.md': readme(spec)
   };

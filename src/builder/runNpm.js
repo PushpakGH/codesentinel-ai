@@ -52,17 +52,17 @@ function runStep(npm, args, cwd, signal) {
   });
 }
 
-async function verifyProject(cwd, signal, onProgress) {
+async function verifyProject(cwd, signal, onProgress, runCheck = (_check, action) => action()) {
   const npm = await getNpm(signal);
   const steps = [
-    ['Installing locked dependencies', 25, ['ci', '--ignore-scripts', '--no-audit', '--no-fund', '--fetch-retries=1']],
-    ['Checking types', 15, ['run', 'typecheck']],
-    ['Testing generated contracts', 5, ['run', 'test:contract']],
-    ['Building production output', 30, ['run', 'build']]
+    ['npm ci', 'Installing locked dependencies', 25, ['ci', '--ignore-scripts', '--no-audit', '--no-fund', '--fetch-retries=1']],
+    ['typecheck', 'Checking types', 15, ['run', 'typecheck']],
+    ['test:contract', 'Testing generated contracts', 5, ['run', 'test:contract']],
+    ['build', 'Building production output', 30, ['run', 'build']]
   ];
-  for (const [label, increment, args] of steps) {
+  for (const [check, label, increment, args] of steps) {
     onProgress(label, increment);
-    await runStep(npm, args, cwd, signal);
+    await runCheck(check, () => runStep(npm, args, cwd, signal));
   }
 }
 

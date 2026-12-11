@@ -14,3 +14,19 @@ tsconfig.json
 docs/**
 .github/**
 CodeSentinel_AI_Presentation.pptx
+
+# Legacy agents and CLI installers have no extension entry points
+src/agents/projectBuilder.js
+src/agents/projectBuilderConfig.js
+src/agents/primaryAgent.js
+src/agents/securityAgent.js
+src/agents/validatorAgent.js
+src/agents/promptEngineer.js
+src/agents/designSystemContext.js
+src/services/planner.js
+src/services/discovery.js
+src/services/generator.js
+src/services/themeGenerator.js
+src/services/projectSession.js
+src/registry/registryTools.js
+src/registry/registryFetcher.js

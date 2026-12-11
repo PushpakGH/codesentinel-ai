@@ -1,6 +1,7 @@
 const STACKS = Object.freeze({ nextjs: 'Next.js', 'vite-react': 'React + Vite', mern: 'MERN' });
 const SPEC_VERSION = 2;
 const MAX_PROMPT_LENGTH = 6000;
+const PLANNERS = ['template', 'ai', 'ai-repair'];
 const { layouts, sections, fieldExamples, guidance, designGuidance, responseSchema } = require('./blueprintContext');
 const { recommendDesign, defaultBlocks, supportsColumns, searchDesignBlocks, searchDesignReferences } = require('../registry/designBlocks');
 const { normalizeDesign, normalizeComponent, normalizeColumns } = require('./designPlan');
@@ -224,7 +225,7 @@ function restoreSpec(spec) {
   return validateSpec(spec, spec, spec.stack);
 }
 
-async function planProject({ prompt, choice, title, propose, signal }) {
+async function planProject({ prompt, choice, title, propose, signal, planner }) {
   if (typeof prompt !== 'string' || !prompt.trim() || prompt.length > MAX_PROMPT_LENGTH) {
     throw new Error(`Enter a project description of up to ${MAX_PROMPT_LENGTH} characters.`);
   }
@@ -234,7 +235,7 @@ async function planProject({ prompt, choice, title, propose, signal }) {
   const stack = selectStack(prompt, choice);
   const starter = createLocalSpec(prompt, stack, title);
   const fallback = validateSpec(starter, starter, stack);
-  if (!propose) return { spec: fallback, source: 'template' };
+  if (!propose) return { spec: fallback, source: 'template', planning: { requests: 0, outcome: 'local' } };
   const databaseEnabled = Boolean(starter.entities.length);
   const { suggestions } = recommendDesign(prompt, starter.layout, databaseEnabled);
   const routeMatches = Object.fromEntries(starter.pages.map(page => [page.route, searchDesignBlocks(
@@ -246,20 +247,51 @@ async function planProject({ prompt, choice, title, propose, signal }) {
     designCatalog: suggestions, routeMatches, designReferences, designOptions: responseSchema.properties.design,
     sections: Object.values(sections).map(section => section.shape).filter(section => databaseEnabled || section.type !== 'metrics'),
     ...(databaseEnabled ? { fieldExamples } : {}) });
-  try {
-    const response = await propose(context, { signal, maxTokens: 4200, stream: false, temperature: 0.25, jsonSchema: responseSchema,
-      systemPrompt: `CodeSentinel Blueprint v${SPEC_VERSION}. Return one JSON object shaped like example, including design and a hero for every page. ${guidance.product} ${guidance.architecture} ${guidance.implementation} ${designGuidance.direction} ${designGuidance.composition} ${designGuidance.quality} Use designCatalog for component IDs. Treat routeMatches as suggestions and designReferences as interaction guidance, and choose components for the actual page jobs, including new routes. Apply the requested name and paths. Use pages[].action={label,route} for navigation. Entity routes are generated automatically; keep them out of pages. Keep databaseEnabled and stack fixed. Return data only, without code or asset URLs.` });
+  const options = { signal, maxTokens: 4200, stream: false, temperature: 0.25, jsonSchema: responseSchema,
+    systemPrompt: `CodeSentinel Blueprint v${SPEC_VERSION}. Return one JSON object shaped like example, including design and a hero for every page. ${guidance.product} ${guidance.architecture} ${guidance.implementation} ${designGuidance.direction} ${designGuidance.composition} ${designGuidance.quality} Use designCatalog for component IDs. Treat routeMatches as suggestions and designReferences as interaction guidance, and choose components for the actual page jobs, including new routes. Apply the requested name and paths. Use pages[].action={label,route} for navigation. Entity routes are generated automatically; keep them out of pages. Keep databaseEnabled and stack fixed. Return data only, without code or asset URLs.` };
+  let requests = 0;
+  async function request(input) {
+    requests++;
+    const response = await propose(input, options);
     signal?.throwIfAborted();
-    if (typeof response !== 'string' || response.length > 26000) throw new Error('Invalid model response');
-    const proposed = JSON.parse(response.trim().replace(/^```(?:json)?\s*([\s\S]*?)\s*```$/i, '$1'));
-    const spec = validateSpec(proposed, starter, stack);
-    const notice = !proposed.design || proposed.pages.some(page => !page.hero)
-      ? 'The model left some design choices open. Review the suggested defaults before building.' : undefined;
-    return { spec, source: 'ai', ...(notice ? { notice } : {}) };
+    return response;
+  }
+  function inspect(response) {
+    if (typeof response !== 'string' || response.length > 26000) return { issue: 'Return one bounded JSON blueprint object.' };
+    let proposed;
+    try { proposed = JSON.parse(response.trim().replace(/^```(?:json)?\s*([\s\S]*?)\s*```$/i, '$1')); }
+    catch { return { issue: 'Return parseable JSON that matches the blueprint example.' }; }
+    let spec;
+    try { spec = validateSpec(proposed, starter, stack); }
+    catch (error) { return { issue: error.message }; }
+    const issues = [];
+    if (!proposed.design || proposed.pages.some(page => !page.hero)) issues.push('Specify the design and a hero component on every page.');
+    if (/\b(?:custom|bespoke)\s+(?:section|composition)\b|\bcomposition\s+section\b/i.test(prompt) &&
+        !spec.pages.some(page => page.sections.some(section => section.type === 'composition'))) {
+      issues.push('Include the requested custom composition section.');
+    }
+    return { spec, issue: issues.join(' ') };
+  }
+
+  const fallbackResult = () => ({ spec: fallback, source: 'template', planning: { requests, outcome: 'fallback' },
+    notice: 'AI planning was unavailable or invalid. Review the local starter scope before building.' });
+  let result;
+  try {
+    result = inspect(await request(context));
   } catch {
     signal?.throwIfAborted();
-    return { spec: fallback, source: 'template', notice: 'AI planning was unavailable or invalid. Review the local starter scope before building.' };
+    return fallbackResult();
   }
+  if (result.issue && planner === 'ai-repair') {
+    try {
+      const repaired = inspect(await request(JSON.stringify({ ...JSON.parse(context), correction: result.issue,
+        ...(result.spec ? { validDraft: result.spec } : {}) })));
+      if (repaired.spec && (!result.spec || !repaired.issue)) result = repaired;
+    } catch { signal?.throwIfAborted(); }
+  }
+  if (!result.spec) return fallbackResult();
+  return { spec: result.spec, source: 'ai', planning: { requests, outcome: result.issue ? 'partial' : requests > 1 ? 'repaired' : 'accepted' },
+    ...(result.issue ? { notice: `The model left choices open. ${result.issue} Review the design before building.` } : {}) };
 }
 
 function proposeWithConfiguredProvider(context, options) {
@@ -268,4 +300,4 @@ function proposeWithConfiguredProvider(context, options) {
   });
 }
 
-module.exports = { STACKS, SPEC_VERSION, MAX_PROMPT_LENGTH, planProject, selectStack, validateSpec, restoreSpec, proposeWithConfiguredProvider };
+module.exports = { STACKS, SPEC_VERSION, MAX_PROMPT_LENGTH, PLANNERS, planProject, selectStack, validateSpec, restoreSpec, proposeWithConfiguredProvider };

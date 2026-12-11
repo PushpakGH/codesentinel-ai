@@ -20,7 +20,9 @@ class ProjectTreeItem extends vscode.TreeItem {
     super(project.name, collapsibleState);
     
     this.project = project;
-    this.tooltip = `${project.path}\nLast modified: ${new Date(project.lastModified).toLocaleString()}`;
+    const checks = project.build?.report?.checks || [];
+    this.tooltip = [project.path, `Last modified: ${new Date(project.lastModified).toLocaleString()}`,
+      ...checks.map(step => `${step.check} · ${step.status}`)].join('\n');
     this.description = this.getStatusDescription(project);
     this.contextValue = 'project';
     
@@ -36,8 +38,12 @@ class ProjectTreeItem extends vscode.TreeItem {
   }
   
   getStatusDescription(project) {
-    if (project.build) return ({ verified: 'Built and typechecked', prepared: 'Needs verification',
+    if (project.build) {
+      const failed = project.build.report?.checks.find(step => step.status === 'failed');
+      if (project.status === 'failed' && failed) return `Failed at ${failed.check} · retry`;
+      return ({ verified: 'Built and typechecked', prepared: 'Needs verification',
       failed: 'Build failed · retry', cancelled: 'Cancelled · retry', 'in-progress': 'Build checkpoint' })[project.status];
+    }
     if (project.status === 'complete') return '✅ Complete';
     if (project.status === 'in-progress') {
       const step = project.currentStep || 'scaffold';

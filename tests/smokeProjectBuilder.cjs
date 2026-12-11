@@ -256,7 +256,13 @@ async function main() {
     const results = await Promise.all(cases.map(([name, choice, prompt]) => buildProject({ projectPath: path.join(root, name), choice, prompt }, {
       approve: async () => true, onProgress: message => console.log(`${name}: ${message}`), propose: proposals[name]
     })));
-    for (const result of results) assert.equal(result.status, 'verified', result.error);
+    for (const result of results) {
+      assert.equal(result.status, 'verified', result.error);
+      const evidence = JSON.parse(await fs.readFile(path.join(result.projectPath, result.reportPath), 'utf8'));
+      assert.deepEqual(evidence, result.report);
+      assert.ok(evidence.checks.some(step => step.check === 'server startup' && step.evidence?.builtJavaScriptServed));
+      assert.deepEqual(result.validation.checks, ['npm ci', 'typecheck', 'test:contract', 'build', 'server startup']);
+    }
     assert.equal(results[4].planSource, 'ai');
     browser = await chromium.launch({ executablePath: process.env.BUILDER_CHROMIUM || undefined });
     const vite = await startApp(results[0], uri, 'unused', await freePort());

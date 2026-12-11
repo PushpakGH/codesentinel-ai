@@ -19,6 +19,7 @@ class MCPServer extends EventEmitter {
     this.transport = null;
     this.initialized = false;
     this.externalMode = false; // true if started for Claude Desktop
+    this.on('tool_progress', data => this.emit('tool_call_progress', data));
   }
 
   /**
@@ -101,7 +102,7 @@ class MCPServer extends EventEmitter {
    * @param {object} params - Tool parameters
    * @returns {Promise<object>} Tool result
    */
-  async callTool(toolName, params) {
+  async callTool(toolName, params, options) {
     if (!this.initialized) {
       throw new Error('MCP server not initialized');
     }
@@ -117,7 +118,7 @@ class MCPServer extends EventEmitter {
     try {
       // Dynamically load tool handler
       const toolHandlers = require('./toolHandlers');
-      const result = await toolHandlers.handleToolCall(toolName, params, this);
+      const result = await toolHandlers.handleToolCall(toolName, params, this, options);
       
       // Emit success event
       this.emit('tool_call_complete', { 
@@ -136,7 +137,6 @@ class MCPServer extends EventEmitter {
       this.emit('tool_call_error', { 
         tool: toolName, 
         error: error.message,
-        stack: error.stack,
         timestamp: Date.now()
       });
       
@@ -209,226 +209,25 @@ class MCPServer extends EventEmitter {
   async _registerTools() {
     const { CallToolRequestSchema, ListToolsRequestSchema } = require('@modelcontextprotocol/sdk/types.js');
     
-    // List available tools
-    this.server.setRequestHandler(ListToolsRequestSchema, async () => {
-      logger.debug('MCP client requesting tool list');
-      
-      return {
-        tools: [
-          {
-            name: 'plan_project',
-            description: 'Preview routes, design, registry components, and backend collections. The optional AI planner makes one request to the configured provider.',
-            annotations: { readOnlyHint: true, openWorldHint: true },
-            inputSchema: {
-              type: 'object',
-              properties: {
-                prompt: { type: 'string', maxLength: 6000 },
-                projectType: { type: 'string', enum: ['nextjs', 'vite-react', 'mern', 'auto'] },
-                planner: { type: 'string', enum: ['template', 'ai'], default: 'template' }
-              },
-              required: ['prompt']
-            }
-          },
-          {
-            name: 'generate_project',
-            description: 'Build a Next.js, React and Vite, or MongoDB/Express/React/Node.js project from an approved plan in VS Code.',
-            inputSchema: {
-              type: 'object',
-              properties: {
-                prompt: {
-                  type: 'string',
-                  maxLength: 6000,
-                  description: 'Natural language description of journeys, layout, and backend requirements',
-                },
-                projectPath: {
-                  type: 'string',
-                  description: 'Absolute path to a new project folder whose parent already exists.',
-                },
-                blueprint: {
-                  type: 'object',
-                  description: 'A versioned blueprint such as spec from plan_project. This preserves the previewed plan for approval.'
-                },
-                planner: { type: 'string', enum: ['template', 'ai'], description: 'Planner to use when no reviewed blueprint is provided.' },
-                projectType: {
-                  type: 'string',
-                  enum: ['nextjs', 'vite-react', 'mern', 'auto'],
-                  description: 'Select a template explicitly or infer it from the description.',
-                }
-              },
-              required: ['projectPath'],
-              anyOf: [{ required: ['prompt'] }, { required: ['blueprint'] }],
-            },
-          },
-          {
-            name: 'install_components',
-            description: 'Copy bundled CodeSentinel React components with VS Code approval, or review upstream registry installation information.',
-            inputSchema: {
-              type: 'object',
-              properties: {
-                registry: {
-                  type: 'string',
-                  enum: ['codesentinel', 'shadcn', 'magicui', 'aceternity', 'motion-primitives', 'daisyui'],
-                  description: 'Select the registry supplying these components.',
-                },
-                components: {
-                  type: 'array',
-                  items: { type: 'string' },
-                  minItems: 1,
-                  maxItems: 25,
-                  description: 'Array of component names to install (e.g., ["button", "card", "dialog"])',
-                },
-                projectPath: {
-                  type: 'string',
-                  description: 'Absolute path to project root (must have package.json)',
-                }
-              },
-              required: ['registry', 'components', 'projectPath'],
-            },
-          },
-          {
-            name: 'discover_components',
-            description: 'Fetch complete list of available components from all registries with usage examples and categories',
-            inputSchema: {
-              type: 'object',
-              properties: {
-                registry: {
-                  type: 'string',
-                  enum: ['codesentinel', 'shadcn', 'magicui', 'aceternity', 'motion-primitives', 'daisyui', 'all'],
-                  description: 'Registry to query. Use "all" to get components from all registries.',
-                },
-                category: {
-                  type: 'string',
-                  description: 'Optional: Filter by category (e.g., "forms", "navigation", "animations")',
-                }
-              },
-            },
-          },
-          {
-            name: 'review_code',
-            description: 'Review source with line evidence and coverage status. Local mode runs JavaScript and TypeScript syntax checks without a model.',
-            annotations: { readOnlyHint: true },
-            inputSchema: {
-              type: 'object',
-              properties: {
-                code: {
-                  type: 'string',
-                  maxLength: 24000,
-                  description: 'Source code to review',
-                },
-                mode: { type: 'string', enum: ['local', 'ai'] },
-                language: {
-                  type: 'string',
-                  description: 'Programming language (e.g., "javascript", "typescript", "python")',
-                },
-                fileName: {
-                  type: 'string',
-                  description: 'Optional: File name for context',
-                }
-              },
-              required: ['code', 'language'],
-            },
-          },
-          {
-            name: 'fix_code',
-            description: 'Return a proposed replacement for review. This tool does not write files.',
-            annotations: { readOnlyHint: true },
-            inputSchema: {
-              type: 'object',
-              properties: {
-                code: {
-                  type: 'string',
-                  maxLength: 24000,
-                  description: 'Source code to fix',
-                },
-                issues: {
-                  type: 'array',
-                  items: { anyOf: [{ type: 'string' }, { type: 'object' }] },
-                  maxItems: 24,
-                  description: 'List of issues to fix (from review_code results)',
-                },
-                language: {
-                  type: 'string',
-                  description: 'Programming language',
-                }
-              },
-              required: ['code', 'language'],
-            },
-          },
-          {
-            name: 'generate_tests',
-            description: 'Generate unit tests for provided code using appropriate testing framework',
-            inputSchema: {
-              type: 'object',
-              properties: {
-                code: {
-                  type: 'string',
-                  description: 'Source code to generate tests for',
-                },
-                framework: {
-                  type: 'string',
-                  enum: ['jest', 'vitest', 'mocha', 'pytest', 'auto'],
-                  description: 'Testing framework. Use "auto" to detect from project.',
-                },
-                language: {
-                  type: 'string',
-                  description: 'Programming language',
-                }
-              },
-              required: ['code', 'language'],
-            },
-          },
-          {
-            name: 'search_components',
-            description: 'Find build-ready compositions and upstream UI components. Use builder_only or slot to search components that the Project Builder can render.',
-            inputSchema: {
-              type: 'object',
-              properties: {
-                query: {
-                  type: 'string',
-                  description: 'Search query (e.g. "animated hero section", "minimal button").',
-                },
-                builder_only: { type: 'boolean', default: false },
-                slot: { type: 'string', enum: ['hero', 'features', 'steps', 'faq', 'metrics', 'composition'] },
-                style_preference: {
-                  type: 'string',
-                  enum: ['minimal', 'animated', 'creative', 'corporate', 'neutral'],
-                  description: 'Visual style preference to bias the results.',
-                  default: 'neutral'
-                }
-              },
-              required: ['query'],
-            },
-          }
-        ],
-      };
-    });
+    const { listTools } = require('./toolCatalog');
+    this.server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: listTools() }));
 
-    // Handle tool calls
-    this.server.setRequestHandler(CallToolRequestSchema, async (request) => {
-      const { name, arguments: args } = request.params;
-      
-      logger.info(`External MCP tool call: ${name}`);
-      
+    this.server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
+      const { name, arguments: args, _meta } = request.params;
+      const notify = _meta?.progressToken === undefined ? undefined : data => {
+        void extra.sendNotification({ method: 'notifications/progress', params: {
+          progressToken: _meta.progressToken, progress: data.percent, total: 100, message: data.phase
+        } }).catch(() => {});
+      };
       try {
-        const toolHandlers = require('./toolHandlers');
-        const result = await toolHandlers.handleToolCall(name, args, this);
-        
+        const result = await this.callTool(name, args, { signal: extra.signal, notify });
         return {
           isError: result?.status === 'failed',
-          content: [{
-            type: 'text',
-            text: typeof result === 'string' ? result : JSON.stringify(result, null, 2)
-          }],
+          ...(result && typeof result === 'object' && !Array.isArray(result) ? { structuredContent: result } : {}),
+          content: [{ type: 'text', text: typeof result === 'string' ? result : JSON.stringify(result, null, 2) }]
         };
       } catch (error) {
-        logger.error(`Tool ${name} failed:`, error);
-        return {
-          content: [{
-            type: 'text',
-            text: `Error: ${error.message}`
-          }],
-          isError: true,
-        };
+        return { isError: true, content: [{ type: 'text', text: `Error: ${error.message}` }] };
       }
     });
 
@@ -459,7 +258,7 @@ class MCPServer extends EventEmitter {
           {
             uri: 'codesentinel://registry/components',
             name: 'Available Components',
-            description: 'Complete list of all installable components across all registries',
+            description: 'Checked-in registry metadata, with build-ready and upstream components.',
             mimeType: 'application/json',
           },
           {
@@ -483,7 +282,13 @@ class MCPServer extends EventEmitter {
           {
             uri: 'codesentinel://project/current-state',
             name: 'Current Project State',
-            description: 'Tech stack, installed components, and file structure of active project',
+            description: 'Routes, stack, and latest build status for the active trusted project.',
+            mimeType: 'application/json',
+          },
+          {
+            uri: 'codesentinel://project/build-report',
+            name: 'Project build report',
+            description: 'Recorded check outcomes for the active trusted project.',
             mimeType: 'application/json',
           }
         ],
@@ -518,7 +323,8 @@ class MCPServer extends EventEmitter {
       logger.debug(`External MCP prompt request: ${name}`);
       
       const promptTemplates = require('./promptTemplates');
-      return await promptTemplates.getPromptTemplate(name, args);
+      const result = await promptTemplates.getPromptTemplate(name, args);
+      return { description: result.description, messages: [{ role: 'user', content: { type: 'text', text: result.prompt } }] };
     });
 
     logger.debug('✅ MCP prompts registered');
