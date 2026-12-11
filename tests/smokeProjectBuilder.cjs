@@ -156,6 +156,7 @@ async function exerciseStudio(browser, fixture, mongoUri, root) {
     await page.getByLabel('Project name').fill('Winter Exhibition');
     await page.getByLabel('Client', { exact: true }).selectOption({ label: 'Fern Workshop' });
     await page.getByLabel('Phase', { exact: true }).selectOption('Design');
+    await page.getByLabel('Estimate').fill('2');
     await page.getByRole('button', { name: 'Add project' }).click();
     await page.getByText('Project saved.').waitFor();
     assert.equal(await page.getByRole('table').count(), 1);
@@ -163,8 +164,29 @@ async function exerciseStudio(browser, fixture, mongoUri, root) {
     assert.equal(project.values.client, client.id);
     assert.equal(project.values.phase, 'Design');
     const invalid = await fetch(`${url}/api/projects`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name: 'Invalid', client: '1'.repeat(24), phase: 'Design' }) });
+      body: JSON.stringify({ name: 'Invalid', client: '1'.repeat(24), phase: 'Design', estimate: 3 }) });
     assert.equal(invalid.status, 400);
+    for (const [name, phase, estimate] of [['Spring Exhibition', 'Delivered', 10], ['Summer Exhibition', 'Brief', 5]]) {
+      const added = await fetch(`${url}/api/projects`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name, client: client.id, phase, estimate }) });
+      assert.equal(added.status, 201);
+    }
+    await page.reload();
+    await page.getByRole('cell', { name: 'Summer Exhibition' }).waitFor();
+    const projectNames = () => page.locator('tbody tr td:first-child').allTextContents();
+    const phaseHeader = page.getByRole('columnheader', { name: 'Phase' });
+    const phaseSort = phaseHeader.getByRole('button');
+    await phaseSort.press('Enter');
+    assert.equal(await phaseHeader.getAttribute('aria-sort'), 'ascending');
+    assert.deepEqual(await projectNames(), ['Summer Exhibition', 'Winter Exhibition', 'Spring Exhibition']);
+    await phaseSort.press('Space');
+    assert.equal(await phaseHeader.getAttribute('aria-sort'), 'descending');
+    assert.deepEqual(await projectNames(), ['Spring Exhibition', 'Winter Exhibition', 'Summer Exhibition']);
+    const estimateHeader = page.getByRole('columnheader', { name: 'Estimate' });
+    await estimateHeader.getByRole('button').click();
+    assert.equal(await phaseHeader.getAttribute('aria-sort'), null);
+    assert.equal(await estimateHeader.getAttribute('aria-sort'), 'ascending');
+    assert.deepEqual(await projectNames(), ['Winter Exhibition', 'Summer Exhibition', 'Spring Exhibition']);
     await page.getByRole('searchbox', { name: 'Filter records' }).fill('unmatched');
     await page.getByText('No records match your filter.').waitFor();
     await stop(child);
@@ -175,21 +197,22 @@ async function exerciseStudio(browser, fixture, mongoUri, root) {
     await page.getByRole('button', { name: 'Delete' }).click();
     await page.getByText('Client deleted.').waitFor();
     await page.goto(`${url}/projects`);
-    await page.getByText('Unavailable record', { exact: true }).waitFor();
-    await page.getByRole('button', { name: 'Edit' }).click();
+    const winterRow = page.getByRole('row').filter({ has: page.getByRole('cell', { name: 'Winter Exhibition', exact: true }) });
+    await winterRow.getByRole('cell', { name: 'Unavailable record' }).waitFor();
+    await winterRow.getByRole('button', { name: 'Edit' }).click();
     await page.getByLabel('Phase', { exact: true }).selectOption('Delivered');
     await page.getByRole('button', { name: 'Save changes' }).click();
     await page.getByText('Project saved.').waitFor();
     assert.equal((await (await fetch(`${url}/api/projects/${project.id}`)).json()).values.phase, 'Delivered');
     await page.goto(url);
-    await page.getByRole('link', { name: /1 Project records/ }).waitFor();
+    await page.getByRole('link', { name: /3 Project records/ }).waitFor();
     for (const [width, height] of [[390, 844], [768, 1024], [1440, 900]]) {
       await page.setViewportSize({ width, height });
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
       if (process.env.KEEP_BUILDER_FIXTURES) await page.screenshot({ path: path.join(root, `studio-${width}.png`) });
     }
     assert.deepEqual(browserErrors, []);
-    console.log('mern studio blueprint: customer relationship, allowed phases, table filtering, archive, live counts, and persistence passed');
+    console.log('mern studio blueprint: relationships, keyboard sorting, numeric order, filtering, archive, live counts, and persistence passed');
   } finally {
     await stop(child);
     await page.close();
@@ -240,6 +263,7 @@ async function main() {
         example.pages[0].body = 'A working space for client briefs, exhibition projects, and delivery milestones.';
         example.design = { ...example.design, palette: 'cobalt', typography: 'modern', spacing: 'balanced', navigation: 'rail' };
         example.pages[0].hero = 'split-canvas';
+        example.entities.find(entity => entity.slug === 'projects').fields.push({ key: 'estimate', label: 'Estimate', type: 'number' });
         example.pages[0].sections.push({ type: 'faq', heading: 'Project questions', items: [
           { title: 'How do I track a project?', body: 'Record the work and choose a project phase.' }
         ] }, { type: 'composition', component: 'canvas-grid', columns: 3, heading: 'Studio launch desk', nodes: [

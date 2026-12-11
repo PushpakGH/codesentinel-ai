@@ -12,6 +12,8 @@ export async function request<T>(path: string, options?: RequestInit): Promise<T
 }
 
 type Choices = Record<string, { id: string; title: string }[]>;
+type SortDirection = 'ascending' | 'descending';
+const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
 
 function RecordInput({ field, value, options, change }: { field: Field; value: Value; options: Choices; change: (value: Value) => void }) {
   if (field.type === 'boolean') return <input type="checkbox" checked={Boolean(value)} onChange={event => change(event.target.checked)} />;
@@ -41,6 +43,7 @@ export default function Records({ entity }: { entity: CollectionSpec }) {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [query, setQuery] = useState('');
+  const [sort, setSort] = useState<{ key: string; direction: SortDirection } | null>(null);
   const form = useRef<HTMLFormElement>(null);
 
   const load = useCallback(async (signal?: AbortSignal) => {
@@ -106,6 +109,23 @@ export default function Records({ entity }: { entity: CollectionSpec }) {
     return String(value ?? '');
   }
 
+  function compareRecords(a: Entry, b: Entry, field: Field) {
+    const first = a.values[field.key];
+    const second = b.values[field.key];
+    if (field.type === 'number' && typeof first === 'number' && typeof second === 'number') return first - second;
+    if (field.type === 'select') {
+      const firstRank = field.options.indexOf(String(first));
+      const secondRank = field.options.indexOf(String(second));
+      if (firstRank !== -1 && secondRank !== -1) return firstRank - secondRank;
+      if (firstRank !== secondRank) return firstRank === -1 ? 1 : -1;
+    }
+    return collator.compare(display(a, field), display(b, field));
+  }
+
+  function sortBy(key: string) {
+    setSort(current => ({ key, direction: current?.key === key && current.direction === 'ascending' ? 'descending' : 'ascending' }));
+  }
+
   function recordActions(entry: Entry) {
     return <div className="actions"><button className="secondary" disabled={pending} onClick={() => edit(entry)}>Edit</button>
       <button className="danger" disabled={pending} onClick={() => void remove(entry.id)}>Delete</button></div>;
@@ -113,6 +133,11 @@ export default function Records({ entity }: { entity: CollectionSpec }) {
 
   const filter = query.trim().toLowerCase();
   const visible = entries.filter(entry => !filter || fields.some(field => display(entry, field).toLowerCase().includes(filter)));
+  const sortField = sort && entity.view === 'table' ? fields.find(field => field.key === sort.key) : undefined;
+  if (sortField && sort) {
+    const direction = sort.direction === 'ascending' ? 1 : -1;
+    visible.sort((a, b) => direction * compareRecords(a, b, sortField));
+  }
   return <div className="workspace">
     <section className="panel">
       <h2>{editing ? `Edit ${label.toLowerCase()}` : `Add ${label.toLowerCase()}`}</h2>
@@ -139,7 +164,15 @@ export default function Records({ entity }: { entity: CollectionSpec }) {
         : entries.length === 0 && <p className="muted">Your saved records will appear here.</p>}
       {filter && visible.length === 0 && entries.length > 0 && <p role="status">No records match your filter.</p>}
       {visible.length > 0 && (entity.view === 'table' ? <div className="table-scroll" tabIndex={0} role="region" aria-label={`${label} table`}>
-        <table><thead><tr>{fields.map(field => <th key={field.key} scope="col">{field.label}</th>)}<th scope="col">Actions</th></tr></thead>
+        <table><thead><tr>{fields.map(field => {
+          const direction = sort?.key === field.key ? sort.direction : undefined;
+          const indicator = direction === 'ascending' ? '↑' : direction === 'descending' ? '↓' : '↕';
+          return <th key={field.key} scope="col" aria-sort={direction}>
+            <button type="button" className="sort-header" onClick={() => sortBy(field.key)}>
+              <span>{field.label}</span><span aria-hidden="true">{indicator}</span>
+            </button>
+          </th>;
+        })}<th scope="col">Actions</th></tr></thead>
           <tbody>{visible.map(entry => <tr key={entry.id}>{fields.map(field => <td key={field.key}>{display(entry, field)}</td>)}<td>{recordActions(entry)}</td></tr>)}</tbody></table>
       </div> : <ul className="record-list">
         {visible.map(entry => <li key={entry.id}>
