@@ -82,7 +82,7 @@ Use **CodeSentinel: Preview Smart Fix** to review the active file or selection, 
 2. In VS Code:  
    - Open **Settings** → search for `CodeSentinel`.  
    - Either:  
-     - Run: **CodeSentinel: Configure API Key** (recommended, uses secure storage), or  
+     - Run: **CodeSentinel: Configure API Key (Secure)** (recommended, uses secure storage), or
      - Set `codeSentinel.apiKey` directly (legacy, will be migrated to secure storage).  
 3. Set provider (if needed):  
    - `codeSentinel.modelProvider = "gemini"` or `"auto"`.
@@ -102,6 +102,21 @@ Use **CodeSentinel: Preview Smart Fix** to review the active file or selection, 
      - `codeSentinel.ollamaBaseUrl` (default: `http://localhost:11434`)
 
 ***
+
+### Option C — OpenRouter, xKiro, or a compatible endpoint
+
+1. In VS Code User Settings, set `codeSentinel.modelProvider` and its matching model setting.
+
+   | Provider value | Model setting | Base URL |
+   |---|---|---|
+   | `openrouter` | `codeSentinel.openRouterModel` | Built in |
+   | `xkiro` | `codeSentinel.xKiroModel` | Built in |
+   | `openai-compatible` | `codeSentinel.openAICompatibleModel` | Set `codeSentinel.openAICompatibleBaseUrl` |
+
+2. Copy the exact model ID from the provider’s catalog. For OpenRouter free models, keep the `:free` suffix if the ID includes it. xKiro uses full IDs such as `vendor/model` for models available on your plan.
+3. Run **CodeSentinel: Configure API Key (Secure)** and enter your key for that provider. The selected provider handles requests and determines billing based on its plan and model.
+
+Compatible endpoints must support OpenAI Chat Completions. Staged review and fix preview use JSON object mode, so choose a model that supports it. A loopback endpoint can run without a key. A named provider or custom endpoint uses the model you selected without cross-provider fallback.
 
 ## Commands
 
@@ -128,8 +143,8 @@ All commands are available via the Command Palette (`Ctrl+Shift+P` / `Cmd+Shift+
 - **CodeSentinel: Generate Commit Message**  
   Generate an AI‑powered conventional commit message from staged changes.
 
-- **CodeSentinel: Configure API Key**  
-  Securely store your Gemini API key.
+- **CodeSentinel: Configure API Key (Secure)**
+  Securely store the API key for the selected provider.
 
 - **CodeSentinel: Delete API Key**  
   Remove the stored key from secure storage.
@@ -215,7 +230,7 @@ You can configure CodeSentinel AI via **Settings → Extensions → CodeSentinel
 ```jsonc
 {
   // Model selection
-  "codeSentinel.modelProvider": "auto",          // "gemini" | "ollama" | "auto"
+  "codeSentinel.modelProvider": "auto",          // "gemini" | "ollama" | "auto" | "openrouter" | "xkiro" | "openai-compatible"
   "codeSentinel.geminiModel": "gemini-2.0-flash-exp",
   "codeSentinel.ollamaModel": "deepseek-r1:7b",
   "codeSentinel.ollamaBaseUrl": "http://localhost:11434",

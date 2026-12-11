@@ -61,7 +61,13 @@ async function showDebugStatus() {
     const geminiModel = config.get('geminiModel', 'unknown');
     const ollamaModel = config.get('ollamaModel', 'unknown');
     const ollamaUrl = config.get('ollamaBaseUrl', 'unknown');
-    const apiKeyConfigured = (await configManager.getApiKey()) ? '✓' : '✗';
+    let apiKeyConfigured = 'Not required';
+    try {
+      const target = configManager.getCredentialTarget();
+      if (target && target.keyRequired !== false) apiKeyConfigured = (await configManager.getApiKey(target)) ? '✓' : '✗';
+    } catch {
+      apiKeyConfigured = 'Invalid provider configuration';
+    }
     
     const stats = aiClient.getStats();
 

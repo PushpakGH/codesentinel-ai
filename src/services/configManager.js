@@ -1,9 +1,19 @@
 const vscode = require('vscode');
 const fs = require('fs').promises;
 const path = require('path');
+const { createHash } = require('node:crypto');
 const { logger } = require('../utils/logger');
+const { GEMINI_KEY, compatibleProviders, chatEndpoint } = require('./providerConfig');
 
 const SECRET_KEY_API_TOKEN = 'codeSentinel.apiKey';
+
+function secretId(target) {
+  if (target.id === 'gemini') return SECRET_KEY_API_TOKEN;
+  const suffix = target.id === 'openai-compatible'
+    ? `.${createHash('sha256').update(target.endpoint).digest('hex')}`
+    : '';
+  return `${SECRET_KEY_API_TOKEN}.${target.id}${suffix}`;
+}
 
 class ConfigManager {
   constructor() {
@@ -24,25 +34,25 @@ class ConfigManager {
   /**
    * Get secure API key
    */
-  async getApiKey() {
+  async getApiKey(target = GEMINI_KEY) {
     if (!this.initialized) throw new Error('ConfigManager not initialized');
-    return await this.context.secrets.get(SECRET_KEY_API_TOKEN);
+    return this.context.secrets.get(secretId(target));
   }
 
   /**
    * Save API key securely
    */
-  async saveApiKey(key) {
+  async saveApiKey(key, target = GEMINI_KEY) {
     if (!this.initialized) throw new Error('ConfigManager not initialized');
-    await this.context.secrets.store(SECRET_KEY_API_TOKEN, key);
+    await this.context.secrets.store(secretId(target), key);
   }
 
   /**
    * Delete stored API key
    */
-  async deleteApiKey() {
+  async deleteApiKey(target = GEMINI_KEY) {
     if (!this.initialized) throw new Error('ConfigManager not initialized');
-    await this.context.secrets.delete(SECRET_KEY_API_TOKEN);
+    await this.context.secrets.delete(secretId(target));
   }
 
   /**
@@ -74,6 +84,21 @@ class ConfigManager {
     return vscode.workspace.getConfiguration('codeSentinel').get('modelProvider', 'gemini');
   }
 
+  getCompatibleProvider(id) {
+    if (!Object.hasOwn(compatibleProviders, id)) return;
+    const { label, baseUrl, modelSetting } = compatibleProviders[id];
+    const settings = vscode.workspace.getConfiguration('codeSentinel');
+    const { endpoint, loopback } = chatEndpoint(baseUrl ?? settings.get('openAICompatibleBaseUrl', ''));
+    const model = settings.get(modelSetting, '');
+    return { id, label, endpoint, model: typeof model === 'string' ? model.trim() : '', keyRequired: Boolean(baseUrl) || !loopback };
+  }
+
+  getCredentialTarget() {
+    const provider = this.getModelProvider();
+    if (provider === 'auto' || provider === 'gemini') return GEMINI_KEY;
+    return this.getCompatibleProvider(provider);
+  }
+
   /**
    * Validate current configuration
    */
@@ -82,14 +107,18 @@ class ConfigManager {
     const warnings = [];
     const provider = this.getModelProvider();
 
-    if (provider === 'gemini') {
-      const key = await this.getApiKey();
-      if (!key) {
-        errors.push('Gemini API Key is missing');
+    if (provider !== 'auto' && provider !== 'ollama') {
+      try {
+        const target = this.getCredentialTarget();
+        if (!target) {
+          errors.push('Select a supported Model Provider in CodeSentinel Settings.');
+        } else {
+          if (target.id !== 'gemini' && !target.model) errors.push(`${target.label} model ID is missing`);
+          if (target.keyRequired !== false && !await this.getApiKey(target)) errors.push(`${target.label} API key is missing`);
+        }
+      } catch (error) {
+        errors.push(error.message);
       }
-    } else if (provider === 'ollama') {
-      // Check if Ollama ID/URL is set?
-      // For now assume default
     }
 
     return {

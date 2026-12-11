@@ -9,6 +9,7 @@
  */
 
 const vscode = require('vscode');
+const ProviderError = require('../providerError');
 
 class ErrorHandler {
   /**
@@ -25,6 +26,10 @@ class ErrorHandler {
       technicalDetails: error.message || 'Unknown error',
       errorType: 'unknown'
     };
+
+    if (error instanceof ProviderError) {
+      return { ...errorInfo, userMessage: error.message, errorType: 'provider' };
+    }
 
     const errorMessage = (error.message || '').toLowerCase();
     const errorCode = error.code || '';
@@ -204,4 +209,3 @@ class ErrorHandler {
 }
 
 module.exports = ErrorHandler;
-    

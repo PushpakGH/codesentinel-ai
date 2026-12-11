@@ -385,14 +385,12 @@ async _testMCPServer() {
 
   
  /**
- * Handle general AI questions (universal - works with Gemini/Ollama)
+ * Handle general AI questions using the configured provider.
  */
 async _handleGeneralQuestion(question) {
     const configManager = require('../services/configManager');
 
     try {
-      await aiClient.initialize();
-
       // Build context from recent history
       let contextPrompt = `You are CodeSentinel AI, a helpful code review assistant.\n\n`;
 
@@ -421,7 +419,7 @@ async _handleGeneralQuestion(question) {
 
     } catch (error) {
       logger.error('AI error:', error);
-      return `❌ Error: ${error.message}\n\nTip: Check your API key in settings.`;
+      return `❌ Error: ${error.message}`;
     }
 }
 

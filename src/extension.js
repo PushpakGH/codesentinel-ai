@@ -5,7 +5,7 @@
  * Features:
  * - Multi-agent analysis (Primary, Security, Validator)
  * - BYOK (Bring Your Own Key) support
- * - Universal model support (Gemini, Ollama, OpenAI, Anthropic)
+ * - Model support for Gemini, Ollama and OpenAI-compatible endpoints
  * - Self-correction loop with confidence thresholds
  * - Real-time streaming responses
  * - Debug mode for demonstrations
@@ -568,59 +568,75 @@ function registerCommands(context) {
     }
     ,
     {
-  name: 'codeSentinel.configureApiKey',
-  callback: async () => {
-    const apiKey = await vscode.window.showInputBox({
-      prompt: '🔒 Enter your Gemini API Key (stored securely)',
-      placeHolder: 'Paste your key from Google AI Studio',
-      password: true,
-      ignoreFocusOut: true,
-      validateInput: (value) => {
-        if (!value.trim()) {
-          return 'API key cannot be empty';
+      name: 'codeSentinel.configureApiKey',
+      callback: async () => {
+        let target;
+        try {
+          target = configManager.getCredentialTarget();
+        } catch (error) {
+          vscode.window.showErrorMessage(error.message);
+          return;
         }
-        if (/\s/.test(value.trim())) {
-          return 'API key cannot contain spaces or line breaks';
+        if (!target) {
+          vscode.window.showInformationMessage('Select a cloud provider in CodeSentinel Settings to configure an API key. Ollama uses no API key.');
+          return;
         }
-        return null;
-      }
-    });
+        const apiKey = await vscode.window.showInputBox({
+          prompt: `🔒 Enter your ${target.label} API Key (stored securely)`,
+          placeHolder: `Paste your ${target.label} API key`,
+          password: true,
+          ignoreFocusOut: true,
+          validateInput: (value) => {
+            if (!value.trim()) {
+              return 'API key cannot be empty';
+            }
+            if (/\s/.test(value.trim())) {
+              return 'API key cannot contain spaces or line breaks';
+            }
+            return null;
+          }
+        });
 
-    if (apiKey) {
-      try {
-        await configManager.saveApiKey(apiKey.trim());
-        vscode.window.showInformationMessage('✅ API key saved securely!');
-      } catch (error) {
-        logger.error('Failed to save API key:', error);
-        vscode.window.showErrorMessage(`Failed to save API key: ${error.message}`);
-      }
+        if (apiKey) {
+          try {
+            await configManager.saveApiKey(apiKey.trim(), target);
+            vscode.window.showInformationMessage(`✅ ${target.label} API key saved securely!`);
+          } catch {
+            vscode.window.showErrorMessage(`Could not save the ${target.label} API key in VS Code Secret Storage.`);
+          }
+        }
+      },
+      description: 'Configure API key securely'
+    },
+    {
+      name: 'codeSentinel.deleteApiKey',
+      callback: async () => {
+        let target;
+        try {
+          target = configManager.getCredentialTarget();
+        } catch (error) {
+          vscode.window.showErrorMessage(error.message);
+          return;
+        }
+        if (!target) return;
+        const confirm = await vscode.window.showWarningMessage(
+          `Delete the stored ${target.label} API key?`,
+          { modal: true },
+          'Delete',
+          'Cancel'
+        );
+
+        if (confirm === 'Delete') {
+          try {
+            await configManager.deleteApiKey(target);
+            vscode.window.showInformationMessage(`✅ ${target.label} API key deleted`);
+          } catch {
+            vscode.window.showErrorMessage(`Could not delete the ${target.label} API key from VS Code Secret Storage.`);
+          }
+        }
+      },
+      description: 'Delete stored API key'
     }
-  },
-  description: 'Configure API key securely'
-},
-{
-  name: 'codeSentinel.deleteApiKey',
-  callback: async () => {
-    const confirm = await vscode.window.showWarningMessage(
-      '⚠️ Delete stored API key?',
-      { modal: true },
-      'Delete',
-      'Cancel'
-    );
-
-    if (confirm === 'Delete') {
-      try {
-        await configManager.deleteApiKey();
-        vscode.window.showInformationMessage('✅ API key deleted');
-      } catch (error) {
-        logger.error('Failed to delete API key:', error);
-        vscode.window.showErrorMessage(`Failed to delete API key: ${error.message}`);
-      }
-    }
-  },
-  description: 'Delete stored API key'
-}
-
   ];
 
   // Register each command with error handling

@@ -1,6 +1,6 @@
 /**
  * Universal AI Client - Production-Grade
- * Handles both Gemini API and Ollama with automatic fallback
+ * Handles Gemini, Ollama, and OpenAI-compatible model providers.
  * Supports BYOK (Bring Your Own Key) and streaming responses
  */
 
@@ -8,10 +8,11 @@ const { GoogleGenerativeAI } = require('@google/generative-ai');
 const { Ollama } = require('ollama');
 const configManager = require('./configManager');
 const ErrorHandler = require('./utils/errorHandler');
+const { generateCompatible } = require('./compatibleChat');
+const ProviderError = require('./providerError');
 
 class AIClient {
   constructor() {
-    this.geminiClient = null;
     this.ollamaClient = null;
     this.currentProvider = null;
     this.requestCount = 0;
@@ -26,11 +27,7 @@ class AIClient {
     const provider = configManager.getModelProvider();
     
     try {
-      if (provider === 'gemini' || provider === 'auto') {
-        await this._initializeGemini();
-      }
-      
-      if (provider === 'ollama' || provider === 'auto') {
+      if (provider === 'ollama' || (provider === 'auto' && !await configManager.getApiKey())) {
         await this._initializeOllama();
       }
 
@@ -39,22 +36,6 @@ class AIClient {
       this._log(`⚠️ Initialization warning: ${error.message}`, 'warn');
       throw error;
     }
-  }
-
-  /**
-   * Initialize Gemini client
-   * @private
-   */
-  async _initializeGemini() {
-    const apiKey = await configManager.getApiKey();
-    
-    if (!apiKey) {
-      this._log('No Gemini API key found, skipping Gemini initialization', 'warn');
-      return;
-    }
-
-    this.geminiClient = new GoogleGenerativeAI(apiKey);
-    this._log('✅ Gemini client initialized', 'info');
   }
 
   /**
@@ -118,17 +99,39 @@ class AIClient {
     const run = async selected => {
       controller.signal.throwIfAborted();
       clearTimeout(timer);
-      const deadline = selected === 'ollama' ? ollamaTimeout ?? timeout : timeout;
+      const deadline = selected === 'ollama' ? ollamaTimeout ?? timeout
+        : selected === 'gemini' ? timeout : timeout ?? 60000;
       if (deadline) timer = setTimeout(() => controller.abort(new Error('AI request timed out.')), deadline);
-      const generate = selected === 'ollama' ? this._generateWithOllama : this._generateWithGemini;
-      const response = await generate.call(this, prompt, systemPrompt, maxTokens, stream, onData, requestOptions);
+      let response;
+      if (selected === 'ollama') {
+        response = await this._generateWithOllama(prompt, systemPrompt, maxTokens, stream, onData, requestOptions);
+      } else if (selected === 'gemini') {
+        try {
+          response = await this._generateWithGemini(prompt, systemPrompt, maxTokens, stream, onData, requestOptions);
+        } catch (error) {
+          if (Number.isInteger(error.status)) throw ProviderError.fromStatus('Gemini', error.status);
+          throw error;
+        }
+      } else {
+        let target;
+        try {
+          target = configManager.getCompatibleProvider(selected);
+        } catch (error) {
+          throw new ProviderError(error.message);
+        }
+        if (!target) throw new ProviderError('Select a supported Model Provider in CodeSentinel Settings.');
+        const key = await configManager.getApiKey(target);
+        response = await generateCompatible(target, key, prompt, { ...requestOptions, systemPrompt, maxTokens,
+          json: json || Boolean(jsonSchema), stream: Boolean(stream && onData), onChunk: onData,
+          signal: controller.signal });
+      }
       controller.signal.throwIfAborted();
       this.currentProvider = selected;
       if (!quiet) this._log(`Response generated in ${Date.now() - startTime}ms (${selected})`, 'info');
       return response;
     };
     try {
-      const primary = provider === 'ollama' || (provider === 'auto' && !allowFallback && !await configManager.getApiKey()) ? 'ollama' : 'gemini';
+      const primary = provider === 'auto' ? (await configManager.getApiKey() ? 'gemini' : 'ollama') : provider;
       try { return await run(primary); }
       catch (error) {
         if (provider !== 'auto' || !allowFallback || primary === 'ollama' || streamed || controller.signal.aborted) throw error;
@@ -148,18 +151,12 @@ class AIClient {
    * @private
    */
   async _generateWithGemini(prompt, systemPrompt, maxTokens, stream, onChunk, { temperature, signal, json }) {
-    if (!this.geminiClient) {
-      await this._initializeGemini();
-    }
-
-    if (!this.geminiClient) {
-      throw new Error('Gemini client not initialized (API key missing?)');
-    }
-
+    const apiKey = await configManager.getApiKey();
+    if (!apiKey) throw new ProviderError('Save a Gemini API key using CodeSentinel: Configure API Key (Secure).');
     const modelName = configManager.getGeminiModel();
     this._log(`Using Gemini model: ${modelName}`, 'info');
 
-    const model = this.geminiClient.getGenerativeModel({
+    const model = new GoogleGenerativeAI(apiKey).getGenerativeModel({
       model: modelName,
       systemInstruction: systemPrompt || 'You are an expert code reviewer assistant.'
     });

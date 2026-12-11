@@ -1,5 +1,6 @@
 const ts = require('typescript');
 const { createHash } = require('node:crypto');
+const ProviderError = require('../services/providerError');
 
 const MAX_SOURCE = 24000;
 const SEVERITIES = { critical: 40, high: 25, medium: 10, low: 5 };
@@ -13,7 +14,7 @@ function fingerprint(source) {
 
 function hasSensitiveSource(source) {
   return /-----BEGIN [A-Z ]*PRIVATE KEY-----|\b(?:gh[pousr]_[a-zA-Z0-9]{24,}|AIza[a-zA-Z0-9_-]{30,}|AKIA[A-Z0-9]{16})\b/i.test(source) ||
-    /\bAQ\.[a-zA-Z0-9_-]{30,}/.test(source) ||
+    /\b(?:AQ\.|sk-(?:or-v1|xt|proj)-)[a-zA-Z0-9_-]{30,}/.test(source) ||
     /\b(?:api[_-]?key|client[_-]?secret|access[_-]?token|password)\s*[:=]\s*['"][^'"\r\n]{16,}['"]/i.test(source);
 }
 
@@ -103,9 +104,9 @@ async function reviewSource({ source, language = 'plaintext', mode = 'ai', start
     const raw = await generate(input, { ...requests, signal, systemPrompt });
     signal?.throwIfAborted();
     initial = validateFindings(raw, lines, focus, security);
-  } catch {
+  } catch (error) {
     signal?.throwIfAborted();
-    return result('partial', local, 'unavailable', 'AI review failed or returned invalid output.');
+    return result('partial', local, 'unavailable', error instanceof ProviderError ? error.message : 'AI review failed or returned invalid output.');
   }
 
   if (verify && initial.issues.length && initial.confidence !== null && initial.confidence < threshold) {

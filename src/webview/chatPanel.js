@@ -231,9 +231,6 @@ async handleGeneralQuestion(question) {
     const configManager = require('../services/configManager');
     
     try {
-        // Initialize AI client (auto-detects Gemini/Ollama based on settings)
-        await aiClient.initialize();
-
         // Build conversation context from chat history
         let contextPrompt = `You are CodeSentinel AI, a helpful code review assistant. Remember the conversation context.\n\n`;
 
@@ -265,50 +262,9 @@ async handleGeneralQuestion(question) {
     } catch (error) {
         logger.error('AI chat error:', error);
         
-        // Fallback to Ollama if Gemini fails
-        if (error.message.includes('API key') || error.message.includes('401')) {
-            try {
-                logger.info('Gemini failed, trying Ollama...');
-                const ollamaResponse = await this.tryOllamaFallback(question);
-                return ollamaResponse;
-            } catch (ollamaError) {
-                return `❌ Both Gemini and Ollama failed. Please check your configuration.\n\nGemini Error: ${error.message}\nOllama Error: ${ollamaError.message}`;
-            }
-        }
-        
         return `❌ Error: ${error.message}`;
     }
 }
-
-  /**
-   * Fallback to Ollama when Gemini fails
-   */
-  async tryOllamaFallback(question) {
-    const { Ollama } = require('ollama');
-    const vscode = require('vscode');
-    const configManager = require('../services/configManager');
-    const config = vscode.workspace.getConfiguration('codeSentinel');
-    const ollamaUrl = config.get('ollamaBaseUrl', 'http://localhost:11434');
-    const ollamaModel = config.get('ollamaModel', 'deepseek-r1:7b');
-    
-    const ollama = new Ollama({ host: ollamaUrl });
-    
-    // Build context from history
-    const messages = this.chatHistory.slice(-historyLimit).map(msg => ({
-        role: msg.role === 'assistant' ? 'assistant' : 'user',
-        content: msg.content
-    }));
-    
-    messages.push({ role: 'user', content: question });
-    
-    const response = await ollama.chat({
-        model: ollamaModel,
-        messages: messages,
-        stream: false
-    });
-    
-    return response.message.content;
-  }
 
   /**
    * Format review result for chat display

@@ -372,11 +372,38 @@
           "enum": [
             "gemini",
             "ollama",
-            "auto"
+            "auto",
+            "openrouter",
+            "xkiro",
+            "openai-compatible"
           ],
           "default": "auto",
-          "markdownDescription": "**AI Model Provider**\n\n- `gemini`: Always use Google Gemini (requires API key)\n- `ollama`: Always use local Ollama (offline, free)\n- `auto`: Try Gemini first, fallback to Ollama on failure\n\n**Recommended:** `auto` for best experience",
+          "markdownDescription": "Choose Gemini, Ollama, OpenRouter, xKiro, or a custom OpenAI-compatible endpoint. Only `auto` allows fallback, from Gemini to Ollama. Use **CodeSentinel: Configure API Key (Secure)** to save the selected provider's key.",
           "order": 2
+        },
+        "codeSentinel.openRouterModel": {
+          "type": "string",
+          "default": "",
+          "scope": "application",
+          "markdownDescription": "OpenRouter model ID. To use free quota, choose an available model marked free and include the `:free` suffix when shown in its ID."
+        },
+        "codeSentinel.xKiroModel": {
+          "type": "string",
+          "default": "",
+          "scope": "application",
+          "description": "Full xKiro model ID from its catalog, including the vendor prefix."
+        },
+        "codeSentinel.openAICompatibleBaseUrl": {
+          "type": "string",
+          "default": "",
+          "scope": "application",
+          "markdownDescription": "Base URL for the custom OpenAI-compatible provider, such as `https://api.example.com/v1`. HTTP is accepted for loopback addresses only. CodeSentinel stores the API key separately for each endpoint."
+        },
+        "codeSentinel.openAICompatibleModel": {
+          "type": "string",
+          "default": "",
+          "scope": "application",
+          "description": "Exact model ID exposed by the custom OpenAI-compatible endpoint."
         },
         "codeSentinel.geminiModel": {
           "type": "string",
