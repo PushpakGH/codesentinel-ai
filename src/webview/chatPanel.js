@@ -172,7 +172,7 @@ class ChatPanelManager {
 
     // Trigger review
     const { reviewCodeForChat } = require('../commands/reviewCode');
-    const result = await reviewCodeForChat(code, language, fileName);
+    const result = await reviewCodeForChat(code, language, fileName, fileUri);
 
     return this.formatReviewResult(result, fileName);
   }
@@ -185,7 +185,7 @@ class ChatPanelManager {
       const { reviewFolderCommand } = require('../commands/reviewFolder');
       const result = await reviewFolderCommand(folderPath, true); // fromChat = true
       
-      return `✅ Reviewed folder: ${folderPath}\n\n${this.formatFolderSummary(result.summary)}\n\nOpen the full report for details.`;
+      return result ? `Folder review\n\n${this.formatFolderSummary(result.summary)}` : 'Folder review cancelled.';
     } catch (error) {
       return `❌ Failed to review folder: ${error.message}`;
     }
@@ -205,7 +205,7 @@ class ChatPanelManager {
     const fileName = path.basename(editor.document.fileName);
 
     const { reviewCodeForChat } = require('../commands/reviewCode');
-    const result = await reviewCodeForChat(code, language, fileName);
+    const result = await reviewCodeForChat(code, language, fileName, editor.document.uri);
 
     return this.formatReviewResult(result, fileName);
   }
@@ -217,7 +217,7 @@ class ChatPanelManager {
     const { reviewWorkspaceCommand } = require('../commands/reviewFolder');
     const result = await reviewWorkspaceCommand(true); // fromChat = true
     
-    return `✅ Workspace review complete!\n\n${this.formatFolderSummary(result.summary)}\n\nCheck the Review Panel for full details.`;
+    return result ? `Workspace review\n\n${this.formatFolderSummary(result.summary)}` : 'Workspace review cancelled.';
   }
 
   /**
@@ -315,8 +315,9 @@ async handleGeneralQuestion(question) {
    */
   formatReviewResult(result, fileName) {
     const { summary, issues } = result;
+    const { reviewSummary } = require('../review/report');
     
-    let response = `✅ **Review Complete: ${fileName}**\n\n`;
+    let response = `**Review: ${fileName}**\n\n${reviewSummary(result)}\n\n`;
     response += `📊 **Summary:**\n`;
     response += `- Total Issues: ${summary.totalIssues}\n`;
     response += `- Critical: ${summary.critical}\n`;
@@ -345,7 +346,9 @@ async handleGeneralQuestion(question) {
    */
   formatFolderSummary(summary) {
     return `📊 **Summary:**
-- Files Analyzed: ${summary.totalFiles}
+- Files reviewed: ${summary.reviewed}
+- Partial: ${summary.partial}
+- Skipped: ${summary.skipped}${summary.limited ? ' (file limit reached)' : ''}
 - Total Issues: ${summary.totalIssues}
 - Total LOC: ${summary.totalLOC.toLocaleString()}
 - Critical: ${summary.critical}

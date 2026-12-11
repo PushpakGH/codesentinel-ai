@@ -77,9 +77,20 @@
     "commands": [
       {
         "command": "codeSentinel.reviewCode",
-        "title": "CodeSentinel: Review Selected Code",
+        "title": "CodeSentinel: Review Code",
         "category": "CodeSentinel",
         "icon": "$(shield)"
+      },
+      {
+        "command": "codeSentinel.localReview",
+        "title": "CodeSentinel: Run Local Syntax Review",
+        "category": "CodeSentinel"
+      },
+      {
+        "command": "codeSentinel.reviewStaged",
+        "title": "CodeSentinel: Review Staged Changes",
+        "category": "CodeSentinel",
+        "icon": "$(checklist)"
       },
       {
         "command": "codeSentinel.autoFix",
@@ -89,7 +100,7 @@
       },
       {
         "command": "codeSentinel.smartAutoFix",
-        "title": "CodeSentinel: Apply Smart Fix (Analyze + Fix All)",
+        "title": "CodeSentinel: Preview Smart Fix",
         "category": "CodeSentinel",
         "icon": "$(sparkle)"
       },
@@ -220,6 +231,11 @@
     "menus": {
       "scm/title": [
         {
+          "command": "codeSentinel.reviewStaged",
+          "group": "navigation",
+          "when": "scmProvider == git && isWorkspaceTrusted"
+        },
+        {
           "command": "codeSentinel.generateCommitMessage",
           "group": "navigation",
           "when": "scmProvider == git"
@@ -307,6 +323,14 @@
       ],
       "commandPalette": [
         {
+          "command": "codeSentinel.localReview",
+          "when": "editorIsOpen"
+        },
+        {
+          "command": "codeSentinel.reviewStaged",
+          "when": "isWorkspaceTrusted"
+        },
+        {
           "command": "codeSentinel.reviewCode",
           "when": "editorIsOpen"
         },
@@ -387,7 +411,7 @@
         "codeSentinel.applyFixesDirectly": {
           "type": "boolean",
           "default": false,
-          "markdownDescription": "**Apply Fixes Immediately**\n\nWhen enabled:\n- ✅ Fixes are applied instantly without confirmation\n- ⚡ Faster workflow\n- ⚠️ Can be undone with Ctrl+Z",
+          "markdownDescription": "Let Apply AI Fix skip its diff. Smart Fix and folder fixes still open a preview.",
           "order": 7.5
         },
         "codeSentinel.confidenceThreshold": {
@@ -395,19 +419,19 @@
           "default": 85,
           "minimum": 0,
           "maximum": 100,
-          "markdownDescription": "**Self-Correction Trigger** (0-100)\n\nIf AI confidence is below this value, automatically trigger Validator Agent for second-pass review.",
+          "markdownDescription": "In editor and chat reviews, request one second pass on existing findings when the model reports confidence below this value.",
           "order": 8
         },
         "codeSentinel.enableSecurityAgent": {
           "type": "boolean",
           "default": true,
-          "markdownDescription": "**Enable Security Agent**\n\nScans for OWASP Top 10 vulnerabilities",
+          "markdownDescription": "Include defensive security findings in AI code reviews.",
           "order": 9
         },
         "codeSentinel.enableValidatorAgent": {
           "type": "boolean",
           "default": true,
-          "description": "Enable Validator Agent for self-correction loops",
+          "description": "Allow a second AI pass on low-confidence editor and chat review findings.",
           "order": 10
         },
         "codeSentinel.maxRetries": {

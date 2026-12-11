@@ -85,7 +85,9 @@ class CodeSentinelTreeDataProvider {
     );
 
     item.description = `${issueCount} issue(s)`;
-    item.tooltip = `${filePath}\nConfidence: ${result.confidence}%`;
+    const summary = result.summary;
+    const incomplete = Boolean(summary?.partial || summary?.skipped || summary?.limited);
+    item.tooltip = `${filePath}\n${incomplete ? 'Review coverage incomplete' : 'Review findings'}`;
     item.contextValue = 'file';
     item.filePath = filePath;
     
@@ -93,11 +95,11 @@ class CodeSentinelTreeDataProvider {
     const riskScore = result.summary?.riskScore || 0;
     item.iconPath = new vscode.ThemeIcon(
       riskScore >= 80 ? 'error' :
-      riskScore >= 50 ? 'warning' :
+      riskScore >= 50 || incomplete ? 'warning' :
       'check',
       new vscode.ThemeColor(
         riskScore >= 80 ? 'errorForeground' :
-        riskScore >= 50 ? 'warningForeground' :
+        riskScore >= 50 || incomplete ? 'warningForeground' :
         'charts.green'
       )
     );

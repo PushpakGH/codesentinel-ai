@@ -11,6 +11,8 @@ async function run() {
   const commands = await vscode.commands.getCommands(true);
   assert.ok(commands.includes('codeSentinel.generateProject'));
   assert.ok(commands.includes('codeSentinel.resumeProject'));
+  assert.ok(commands.includes('codeSentinel.localReview'));
+  assert.ok(commands.includes('codeSentinel.reviewStaged'));
   const result = await global.mcpServer?.callTool('discover_components', { registry: 'codesentinel' });
   assert.equal(result?.totalComponents, 3);
   const preview = await global.mcpServer.callTool('plan_project', { prompt: 'Build a MERN studio for clients and projects' });
@@ -27,8 +29,50 @@ async function run() {
     await fs.access(path.join(projectPath, 'package-lock.json'));
     const api = JSON.parse(await fs.readFile(path.join(projectPath, 'docs', 'openapi.json'), 'utf8'));
     assert.ok(api.paths['/api/projects']);
-  } finally { await fs.rm(root, { recursive: true, force: true }); }
-  const success = 'Packaged CodeSentinel activation, build/history commands, MCP registry and MERN generation passed.';
+
+    const reviewed = await global.mcpServer.callTool('review_code', { code: 'const count = ;', language: 'javascript', mode: 'local' });
+    assert.equal(reviewed.status, 'complete');
+    assert.equal(reviewed.issues[0].type, 'syntax');
+
+    const original = 'export const quantity = 1;\n';
+    const filename = path.join(root, 'review-target.js');
+    await fs.writeFile(filename, original);
+    const document = await vscode.workspace.openTextDocument(vscode.Uri.file(filename));
+    const editor = await vscode.window.showTextDocument(document, { preview: false });
+    const { capture, preview: previewFix } = require(path.join(extension.extensionPath, 'src/review/vscodeFix'));
+    await vscode.commands.executeCommand('codeSentinel.localReview');
+    const snapshot = capture(editor);
+    const proposal = { status: 'ready', replacement: 'export const quantity = 2;\n', candidate: 'export const quantity = 2;\n', syntaxChecked: true };
+    const applied = await previewFix(editor, snapshot, proposal, { forcePreview: true, confirm: async () => {
+      const tab = vscode.window.tabGroups.all.flatMap(group => group.tabs).find(item => item.label === 'CodeSentinel Fix Preview');
+      assert.ok(tab && tab.input instanceof vscode.TabInputTextDiff, 'Fix preview did not open a VS Code diff.');
+      assert.equal(tab.input.original.scheme, 'codesentinel-fix');
+      assert.equal((await vscode.workspace.openTextDocument(tab.input.modified)).getText(), proposal.candidate);
+      return 'Apply Fix';
+    } });
+    assert.equal(applied, 'applied');
+    assert.equal(document.getText(), proposal.candidate);
+    const stale = capture(editor);
+    const later = { ...proposal, replacement: original, candidate: original };
+    await assert.rejects(previewFix(editor, stale, later, { forcePreview: true, confirm: async () => {
+      await editor.edit(edit => edit.insert(new vscode.Position(1, 0), '// editor changed\n'));
+      return 'Apply Fix';
+    } }), /document changed/);
+    assert.match(document.getText(), /editor changed/);
+    assert.match(document.getText(), /quantity = 2/);
+    assert.equal(await document.save(), true);
+    const tabs = vscode.window.tabGroups.all.flatMap(group => group.tabs).filter(tab =>
+      tab.input instanceof vscode.TabInputTextDiff && tab.input.original.scheme === 'codesentinel-fix' ||
+      tab.input instanceof vscode.TabInputText && tab.input.uri.toString() === document.uri.toString());
+    if (tabs.length) await vscode.window.tabGroups.close(tabs);
+  } finally {
+    await fs.rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 250 }).catch(error => {
+      if (error.code !== 'EBUSY' || !process.env.CODESENTINEL_SMOKE_RESULT) throw error;
+      // The launcher removes this isolated fixture once VS Code releases it.
+      return fs.writeFile(`${process.env.CODESENTINEL_SMOKE_RESULT}.fixture`, root);
+    });
+  }
+  const success = 'Packaged activation, MCP local review, MERN generation, read-only fix preview, applying the fix, and stale edit rejection passed.';
   if (process.env.CODESENTINEL_SMOKE_RESULT) await fs.writeFile(process.env.CODESENTINEL_SMOKE_RESULT, success);
   console.log(success);
 }

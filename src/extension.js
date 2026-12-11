@@ -434,7 +434,17 @@ function registerCommands(context) {
     {
       name: 'codeSentinel.reviewCode',
       callback: reviewCodeCommand,
-      description: 'Review selected code with multi-agent analysis'
+      description: 'Review the active file or selected code'
+    },
+    {
+      name: 'codeSentinel.localReview',
+      callback: async () => require('./commands/reviewCode').localReviewCommand(),
+      description: 'Run a local syntax review'
+    },
+    {
+      name: 'codeSentinel.reviewStaged',
+      callback: async () => require('./commands/reviewStaged').reviewStagedCommand(),
+      description: 'Review staged Git changes'
     },
     {
       name: 'codeSentinel.autoFix',

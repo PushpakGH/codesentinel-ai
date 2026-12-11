@@ -8,10 +8,12 @@ CodeSentinel AI is a **production-grade code review assistant** for VS Code that
 
 ## Key Features
 
-### 🤖 Multi‑Agent Code Review  
-- **Primary Agent**: Detects bugs, anti‑patterns, and performance issues.  
-- **Security Agent**: Scans for OWASP Top 10 and common security vulnerabilities.  
-- **Validator Agent**: Runs self‑correction loops to verify and refine findings.
+### Code review
+
+- **Review Code** reviews the selection or the active file. The editor, chat, folder, and MCP reviews share the same engine. AI findings must cite text from the reported source line. Reports identify partial coverage and skipped sources.
+- **Run Local Syntax Review** checks a complete JavaScript or TypeScript file through the local parser. It uses zero model requests.
+- **Review Staged Changes** is available in Source Control and the Command Palette. Choose local or AI review. The command reads the Git index and reports findings on staged additions and replacements. Staged deletions, unrelated working-tree edits, and unsupported files are outside its scope.
+- An AI review uses one request per file. Editor and chat reviews can make one optional verification request when a finding falls below the configured confidence threshold. Batch reviews are limited to 20 files. MCP `review_code` supports `mode: "local"` and returns coverage alongside findings.
 
 ### 🚀 **Project Builder** ⭐ NEW in v1.0.9
 - **Natural Language Projects**: Describe your project, get a complete codebase
@@ -22,10 +24,9 @@ CodeSentinel AI is a **production-grade code review assistant** for VS Code that
 - **Security First**: Path traversal prevention, dangerous command blocking
 - **File Generation**: Creates pages, routing, configuration files
 
-### 🔧 Smart Auto‑Fix  
-- Analyzes selected code before applying changes.  
-- Generates AI‑powered fixes with optional diff preview.  
-- Supports one‑click undo via VS Code’s native undo stack.
+### Fix previews
+
+Use **CodeSentinel: Preview Smart Fix** to review the active file or selection, generate a replacement, and open a read-only diff. Apply the fix from the confirmation prompt. The editor preserves the original document, version, and selected range for the entire operation. If the source changes, generate a new preview. A JavaScript or TypeScript fix must pass a syntax comparison against the original file. Folder fixes reuse findings and preview each selected file separately. The regular **Apply AI Fix** command also opens a diff by default. MCP `fix_code` returns a proposed replacement for the caller to review.
 
 ### 💬 AI Chat (Side Panel + Pop‑Out)  
 - Persistent **side panel chat** anchored in the activity bar.  
@@ -50,7 +51,7 @@ CodeSentinel AI is a **production-grade code review assistant** for VS Code that
 ### 🔐 Security & BYOK  
 - **Bring Your Own Key (BYOK)** for Gemini; keys are stored in the OS keychain.  
 - Full **offline mode** with Ollama: code never leaves your machine.  
-- Configurable security agent and confidence thresholds for self‑correction.
+- Optional defensive security checks and a bounded second pass.
 
 ***
 
@@ -61,9 +62,9 @@ CodeSentinel AI is a **production-grade code review assistant** for VS Code that
 3. Use one of the entry points:
 
 - **Code Review**  
-  - Select code → Right‑click → **CodeSentinel: Review Selected Code**  
+  - Select code → Right‑click → **CodeSentinel: Review Code**
 - **Smart Fix**  
-  - Select code → Right‑click → **CodeSentinel: Apply Smart Fix**  
+  - Select code → Right‑click → **CodeSentinel: Preview Smart Fix**
 - **Chat**  
   - Click the **CodeSentinel AI** icon in the activity bar → start chatting  
   - Or run: `CodeSentinel: Open AI Chat` from the Command Palette  
@@ -106,10 +107,10 @@ CodeSentinel AI is a **production-grade code review assistant** for VS Code that
 
 All commands are available via the Command Palette (`Ctrl+Shift+P` / `Cmd+Shift+P`):
 
-- **CodeSentinel: Review Selected Code**  
-  Run multi‑agent analysis on the current selection.
+- **CodeSentinel: Review Code**
+  Review the active file or selection with source evidence.
 
-- **CodeSentinel: Apply Smart Fix**  
+- **CodeSentinel: Preview Smart Fix**
   Analyze and generate fixes for the selected code.
 
 - **CodeSentinel: Smart Fix Entire Folder**  

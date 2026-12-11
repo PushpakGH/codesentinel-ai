@@ -154,120 +154,36 @@ async function handleDiscoverComponents(params) {
  * Tool: review_code
  */
 async function handleReviewCode(params, mcpServer) {
-  const { code, language, fileName } = params;
-  
-  if (!code || !language) {
-    throw new Error('Missing required parameters: code and language');
+  const { code, language, fileName, mode = 'ai' } = params || {};
+  if (typeof code !== 'string' || typeof language !== 'string' || !['local', 'ai'].includes(mode)) {
+    throw new Error('Provide source code, a language, and a supported review mode.');
   }
-
-  logger.info(`Reviewing ${language} code...`);
-  
-  mcpServer.emit('tool_progress', {
-    tool: 'review_code',
-    phase: 'analyzing',
-    percent: 30
-  });
-
-  try {
-    const { reviewCodeForChat } = require('../commands/reviewCode');
-    
-    const result = await reviewCodeForChat(code, language, fileName || 'untitled');
-    
-    mcpServer.emit('tool_progress', {
-      tool: 'review_code',
-      phase: 'complete',
-      percent: 100
-    });
-
-    return {
-      success: true,
-      summary: result.summary || {},
-      issues: result.issues || [],
-      riskScore: result.summary?.riskScore || 0,
-      totalIssues: result.summary?.totalIssues || 0,
-      message: `Code review complete: ${result.summary?.totalIssues || 0} issues found`
-    };
-    
-  } catch (error) {
-    logger.error('review_code failed:', error);
-    throw new Error(`Code review failed: ${error.message}`);
-  }
+  if (mode === 'ai' && !vscode.workspace.isTrusted) throw new Error('Trust the workspace before requesting an AI review.');
+  const { analyzeEntries } = require('../review/vscodeReview');
+  const { reviewSummary } = require('../review/report');
+  const file = typeof fileName === 'string' ? fileName.slice(0, 200) : 'Source';
+  mcpServer.emit('tool_progress', { tool: 'review_code', phase: 'analyzing', percent: 20 });
+  const report = await analyzeEntries([{ source: code, language, file }], { mode, title: 'Code review' });
+  const status = report.sources[0].status;
+  mcpServer.emit('tool_progress', { tool: 'review_code', phase: status, percent: 100 });
+  return { status, success: status === 'complete', summary: report.summary, issues: report.issues,
+    sources: report.sources, riskScore: report.summary.riskScore, totalIssues: report.summary.totalIssues, message: reviewSummary(report) };
 }
 
 /**
  * Tool: fix_code
  */
 async function handleFixCode(params, mcpServer) {
-  const { code, issues, language } = params;
-  
-  if (!code || !language) {
-    throw new Error('Missing required parameters: code and language');
+  const { code, issues = [], language } = params || {};
+  if (typeof code !== 'string' || typeof language !== 'string' || !Array.isArray(issues)) {
+    throw new Error('Provide source code, a language, and optional review findings.');
   }
-
-  logger.info('Applying AI fixes to code...');
-  
-  mcpServer.emit('tool_progress', {
-    tool: 'fix_code',
-    phase: 'analyzing',
-    percent: 20
-  });
-
-  try {
-    const aiClient = require('../services/aiClient');
-    await aiClient.initialize();
-    
-    const fixPrompt = `You are an expert code fixer.
-
-Original code:
-\`\`\`${language}
-${code}
-\`\`\`
-
-Issues to fix:
-${issues ? issues.map((issue, i) => `${i + 1}. ${issue}`).join('\n') : 'General improvements needed'}
-
-Generate FIXED code that:
-1. Resolves all mentioned issues
-2. Maintains original functionality
-3. Follows best practices for ${language}
-4. Has proper error handling
-
-Return ONLY the fixed code, no explanations.`;
-
-    mcpServer.emit('tool_progress', {
-      tool: 'fix_code',
-      phase: 'generating',
-      percent: 60
-    });
-
-    const fixedCode = await aiClient.generate(fixPrompt, {
-      systemPrompt: 'You are a code fixing expert. Return only code, no markdown fences.',
-      maxTokens: 8000
-    });
-
-    mcpServer.emit('tool_progress', {
-      tool: 'fix_code',
-      phase: 'complete',
-      percent: 100
-    });
-
-    // Clean up code fences if AI added them
-    const cleanedCode = fixedCode
-      .replace(/```[a-z]*\n/g, '')
-      .replace(/```$/g, '')
-      .trim();
-
-    return {
-      success: true,
-      fixedCode: cleanedCode,
-      issuesFixed: issues?.length || 0,
-      message: 'Code fixes applied successfully'
-    };
-    
-  } catch (error) {
-    logger.error('fix_code failed:', error);
-    throw new Error(`Code fixing failed: ${error.message}`);
-  }
+  if (!vscode.workspace.isTrusted) throw new Error('Trust the workspace before requesting an AI fix.');
+  const { proposeFix } = require('../review/fixEngine');
+  mcpServer.emit('tool_progress', { tool: 'fix_code', phase: 'generating', percent: 30 });
+  const result = await proposeFix({ source: code, start: 0, end: code.length, language }, { issues });
+  mcpServer.emit('tool_progress', { tool: 'fix_code', phase: result.status, percent: 100 });
+  return { status: result.status, success: true, fixedCode: result.candidate || code, syntaxChecked: result.syntaxChecked ?? false };
 }
 
 /**

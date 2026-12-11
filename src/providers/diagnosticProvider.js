@@ -5,8 +5,7 @@
 
 const vscode = require('vscode');
 const { logger } = require('../utils/logger');
-const primaryAgent = require('../agents/primaryAgent');
-const securityAgent = require('../agents/securityAgent');
+const { MAX_SOURCE, syntaxFindings } = require('../review/reviewEngine');
 
 class DiagnosticProvider {
   constructor() {
@@ -18,7 +17,7 @@ class DiagnosticProvider {
    * Analyze document and create diagnostics
    * @param {vscode.TextDocument} document 
    */
-  async analyzeDo(document) {
+  analyzeDocument(document) {
     if (!this.isEnabled) {
       return;
     }
@@ -29,13 +28,7 @@ class DiagnosticProvider {
       const code = document.getText();
       const language = document.languageId;
 
-      // Quick analysis (lightweight)
-      const [primaryResults, securityResults] = await Promise.all([
-        primaryAgent.analyze(code, language).catch(err => ({ issues: [] })),
-        securityAgent.analyze(code, language).catch(err => ({ issues: [] }))
-      ]);
-
-      const allIssues = [...primaryResults.issues, ...securityResults.issues];
+      const allIssues = code.length <= MAX_SOURCE ? (syntaxFindings(code, language) || []) : [];
 
       // Convert issues to diagnostics
       const diagnostics = allIssues.map(issue => this._createDiagnostic(issue, document));
@@ -54,7 +47,7 @@ class DiagnosticProvider {
    */
   _createDiagnostic(issue, document) {
     // Determine line range
-    const line = issue.line ? Math.max(0, issue.line - 1) : 0;
+    const line = Math.max(0, Math.min(document.lineCount - 1, (issue.line || 1) - 1));
     const lineText = document.lineAt(line).text;
     const range = new vscode.Range(
       line,

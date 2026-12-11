@@ -359,7 +359,7 @@ async _testMCPServer() {
     const language = document.languageId;
 
     const { reviewCodeForChat } = require('../commands/reviewCode');
-    const result = await reviewCodeForChat(code, language, fileName);
+    const result = await reviewCodeForChat(code, language, fileName, fileUri);
 
     return this._formatReviewResult(result, fileName);
   }
@@ -378,7 +378,7 @@ async _testMCPServer() {
     const fileName = editor.document.fileName.split(/[\\/]/).pop();
 
     const { reviewCodeForChat } = require('../commands/reviewCode');
-    const result = await reviewCodeForChat(code, language, fileName);
+    const result = await reviewCodeForChat(code, language, fileName, editor.document.uri);
 
     return this._formatReviewResult(result, fileName);
   }
@@ -431,8 +431,9 @@ async _handleGeneralQuestion(question) {
    */
   _formatReviewResult(result, fileName) {
     const { summary, issues } = result;
+    const { reviewSummary } = require('../review/report');
     
-    let response = `✅ **Review: ${fileName}**\n\n`;
+    let response = `**Review: ${fileName}**\n\n${reviewSummary(result)}\n`;
     response += `📊 Issues: ${summary.totalIssues} (🔴${summary.critical} ⚠️${summary.high} 🟡${summary.medium})\n`;
     response += `Risk: ${summary.riskScore}/100\n\n`;
 
@@ -448,7 +449,7 @@ async _handleGeneralQuestion(question) {
       }
     }
 
-    response += `\n💡 Click "Open Full Report" for details.`;
+    response += '\nSee the full review report for coverage and source locations.';
     return response;
   }
 

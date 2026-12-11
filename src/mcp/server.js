@@ -111,7 +111,6 @@ class MCPServer extends EventEmitter {
     // Emit start event for progress tracking
     this.emit('tool_call_start', { 
       tool: toolName, 
-      params,
       timestamp: Date.now()
     });
     
@@ -123,7 +122,7 @@ class MCPServer extends EventEmitter {
       // Emit success event
       this.emit('tool_call_complete', { 
         tool: toolName, 
-        result,
+        status: result?.status || 'completed',
         timestamp: Date.now()
       });
       
@@ -304,14 +303,17 @@ class MCPServer extends EventEmitter {
           },
           {
             name: 'review_code',
-            description: 'Perform multi-agent code review (security, quality, best practices) with detailed issue reports',
+            description: 'Review source with line evidence and coverage status. Local mode runs JavaScript and TypeScript syntax checks without a model.',
+            annotations: { readOnlyHint: true },
             inputSchema: {
               type: 'object',
               properties: {
                 code: {
                   type: 'string',
+                  maxLength: 24000,
                   description: 'Source code to review',
                 },
+                mode: { type: 'string', enum: ['local', 'ai'] },
                 language: {
                   type: 'string',
                   description: 'Programming language (e.g., "javascript", "typescript", "python")',
@@ -326,17 +328,20 @@ class MCPServer extends EventEmitter {
           },
           {
             name: 'fix_code',
-            description: 'Apply AI-generated fixes to code based on review issues',
+            description: 'Return a proposed replacement for review. This tool does not write files.',
+            annotations: { readOnlyHint: true },
             inputSchema: {
               type: 'object',
               properties: {
                 code: {
                   type: 'string',
+                  maxLength: 24000,
                   description: 'Source code to fix',
                 },
                 issues: {
                   type: 'array',
-                  items: { type: 'string' },
+                  items: { anyOf: [{ type: 'string' }, { type: 'object' }] },
+                  maxItems: 24,
                   description: 'List of issues to fix (from review_code results)',
                 },
                 language: {
