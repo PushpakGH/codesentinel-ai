@@ -1,4 +1,3 @@
-import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express, { type ErrorRequestHandler } from 'express';
 import { closeDatabase, handleRecords } from './mongo.ts';
@@ -20,7 +19,7 @@ app.all(['/api/:collection', '/api/:collection/:id'], async (request, response) 
 });
 app.use('/api', (_request, response) => response.status(404).json({ error: 'Route not found.' }));
 app.use(express.static(web));
-app.get('/{*path}', (_request, response) => response.sendFile(path.join(web, 'index.html')));
+app.get('/{*path}', (_request, response) => response.sendFile('index.html', { root: web }));
 const requestError: ErrorRequestHandler = (error, _request, response, _next) => {
   const status = [400, 404, 413].includes(error.status) ? error.status : 500;
   const messages: Record<number, string> = { 400: 'Invalid JSON body.', 404: 'Page not found.', 413: 'Request is too large.', 500: 'The request could not be completed.' };

@@ -46,6 +46,16 @@ async function checkStartup(cwd, spec, signal) {
       const health = await request('/api/health');
       if (!health.ok || (await health.json()).status !== 'ok') throw new Error('Generated API did not pass its health check.');
     }
+    if (spec.stack === 'mern') {
+      const routes = [...spec.pages.map(page => page.route), ...spec.entities.map(entity => `/${entity.slug}`)];
+      for (const route of routes.filter(route => route !== '/')) {
+        const page = await request(route);
+        await page.body?.cancel();
+        if (!page.ok || !page.headers.get('content-type')?.includes('text/html')) {
+          throw new Error(`Generated app did not serve ${route} directly (HTTP ${page.status}).`);
+        }
+      }
+    }
     for (const entity of spec.entities) {
       const invalidId = await request(`/api/${entity.slug}/invalid-id`);
       if (invalidId.status !== 400 || typeof (await invalidId.json()).error !== 'string') {
