@@ -6,8 +6,10 @@ const { MAX_BYTES, MAX_FILES, languageFor, within } = require('./sources');
 const execute = promisify(execFile);
 
 async function git(cwd, args, signal, maxBuffer = 1024 * 1024) {
-  const env = { ...process.env, GIT_OPTIONAL_LOCKS: '0', GIT_TERMINAL_PROMPT: '0' };
-  for (const name of ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_EXTERNAL_DIFF']) delete env[name];
+  const env = Object.fromEntries(Object.entries(process.env).filter(([name]) =>
+    !/^GIT_(?:DIR|WORK_TREE|INDEX_FILE|EXTERNAL_DIFF|CONFIG_COUNT|CONFIG_PARAMETERS|CONFIG_(?:KEY|VALUE)_\d+)$/i.test(name)));
+  env.GIT_OPTIONAL_LOCKS = '0';
+  env.GIT_TERMINAL_PROMPT = '0';
   const { stdout } = await execute('git', ['--literal-pathspecs', ...args], { cwd, encoding: 'utf8', maxBuffer, timeout: 10000, signal, windowsHide: true, env });
   return stdout;
 }

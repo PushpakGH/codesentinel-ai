@@ -81,7 +81,20 @@ test('reads and reviews the actual index while preserving unstaged and untracked
     const working = 'export const count = 42;\n';
     await fs.writeFile(main, working);
     await fs.writeFile(path.join(root, 'untracked.ts'), 'export const other = ;\n');
-    const result = await stagedSources(root);
+    // An extension host can forward a Git config count while withholding its values.
+    const names = ['GIT_CONFIG_COUNT', 'GIT_CONFIG_KEY_0', 'GIT_CONFIG_VALUE_0'];
+    const previous = names.map(name => process.env[name]);
+    process.env.GIT_CONFIG_COUNT = '1';
+    process.env.GIT_CONFIG_KEY_0 = 'core.autocrlf';
+    delete process.env.GIT_CONFIG_VALUE_0;
+    let result;
+    try { result = await stagedSources(root); }
+    finally {
+      names.forEach((name, index) => {
+        if (previous[index] === undefined) delete process.env[name];
+        else process.env[name] = previous[index];
+      });
+    }
     expect(result.sources).toHaveLength(1);
     expect(result.sources[0]).toMatchObject({ file: 'math file.ts', focusLines: [2] });
     expect(result.sources[0].source).toContain('count: number = ;');
