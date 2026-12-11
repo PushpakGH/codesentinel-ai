@@ -68,9 +68,9 @@ const responseSchema = object({
   design: designSchema,
   pages: array(object({ route: string, label: string, heading: string, body: string, sections: array(sectionSchema),
     hero: options(Object.keys(blocks).filter(id => blocks[id].slot === 'hero')), eyebrow: string,
-    action: object({ route: string, label: string }) }, ['route', 'label', 'heading', 'body', 'sections'])),
+    action: object({ route: string, label: string }) }, ['route', 'label', 'heading', 'body', 'hero', 'sections'])),
   entities: array(object({ slug: string, label: string, view: { type: 'string', enum: ['cards', 'table'] }, fields: array(fieldSchema) }))
-}, ['title', 'description', 'pages', 'entities']);
+}, ['title', 'description', 'design', 'pages', 'entities']);
 
 const designGuidance = {
   direction: 'Design for the audience and task. Choose a palette, typography, spacing, navigation, corner radius and restrained motion as a coherent direction. Vary hero and section components per page. Explain the visual choice briefly in design.rationale. Use accent only for an intentional, high-contrast six-digit hex color.',

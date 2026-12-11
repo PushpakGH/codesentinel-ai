@@ -79,6 +79,10 @@ function createLocalSpec(prompt, stack, title) {
     const faqPage = pages.find(page => /\/(?:faq|visit|help)$/.test(page.route)) || home;
     faqPage.sections.push({ type: 'faq', heading: 'Common questions', items: [{ title: 'What can I find here?', body: home.body }] });
   }
+  for (const page of pages.slice(1)) {
+    page.hero = searchDesignBlocks(`${page.label} ${page.body}`, { slot: 'hero', style: layout, limit: 1 })[0]?.name ??
+      (database ? defaultBlocks.hero : 'editorial-lead');
+  }
   return { title: name, description: home.body, layout, design: direction.design, pages, entities };
 }
 
@@ -244,11 +248,14 @@ async function planProject({ prompt, choice, title, propose, signal }) {
     ...(databaseEnabled ? { fieldExamples } : {}) });
   try {
     const response = await propose(context, { signal, maxTokens: 4200, stream: false, temperature: 0.25, jsonSchema: responseSchema,
-      systemPrompt: `CodeSentinel Blueprint v${SPEC_VERSION}. Return one JSON object shaped like example. ${guidance.product} ${guidance.architecture} ${guidance.implementation} ${designGuidance.direction} ${designGuidance.composition} ${designGuidance.quality} Use designCatalog for component IDs. Treat routeMatches as suggestions and designReferences as interaction guidance, and choose components for the actual page jobs, including new routes. Apply the requested name and paths. Use pages[].action={label,route} for navigation. Entity routes are generated automatically; keep them out of pages. Keep databaseEnabled and stack fixed. Return data only, without code or asset URLs.` });
+      systemPrompt: `CodeSentinel Blueprint v${SPEC_VERSION}. Return one JSON object shaped like example, including design and a hero for every page. ${guidance.product} ${guidance.architecture} ${guidance.implementation} ${designGuidance.direction} ${designGuidance.composition} ${designGuidance.quality} Use designCatalog for component IDs. Treat routeMatches as suggestions and designReferences as interaction guidance, and choose components for the actual page jobs, including new routes. Apply the requested name and paths. Use pages[].action={label,route} for navigation. Entity routes are generated automatically; keep them out of pages. Keep databaseEnabled and stack fixed. Return data only, without code or asset URLs.` });
     signal?.throwIfAborted();
     if (typeof response !== 'string' || response.length > 26000) throw new Error('Invalid model response');
-    const spec = validateSpec(JSON.parse(response.trim().replace(/^```(?:json)?\s*([\s\S]*?)\s*```$/i, '$1')), starter, stack);
-    return { spec, source: 'ai' };
+    const proposed = JSON.parse(response.trim().replace(/^```(?:json)?\s*([\s\S]*?)\s*```$/i, '$1'));
+    const spec = validateSpec(proposed, starter, stack);
+    const notice = !proposed.design || proposed.pages.some(page => !page.hero)
+      ? 'The model left some design choices open. Review the suggested defaults before building.' : undefined;
+    return { spec, source: 'ai', ...(notice ? { notice } : {}) };
   } catch {
     signal?.throwIfAborted();
     return { spec: fallback, source: 'template', notice: 'AI planning was unavailable or invalid. Review the local starter scope before building.' };

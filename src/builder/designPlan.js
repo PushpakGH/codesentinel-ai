@@ -68,7 +68,7 @@ function normalizeColumns(columns, slot) {
 }
 
 function designRules(design) {
-  const { label, ...colors } = palettes[design.palette];
+  const colors = palettes[design.palette];
   const accent = design.accent || colors.accent;
   const buttonInk = contrast(accent, '#ffffff') >= contrast(accent, '#000000') ? '#ffffff' : '#000000';
   const type = typography[design.typography];
