@@ -140,7 +140,7 @@ function normalizeEntities(candidate, allowsDatabase, routes) {
   return [...selections.values()];
 }
 
-function normalizeNodes(nodes, depth, budget, collectionSlugs, routes) {
+function normalizeNodes(nodes, depth, budget, collectionLabels, routes) {
   if (!Array.isArray(nodes) || !nodes.length || nodes.length > 8) throw new Error('Give each composition group one to eight blocks.');
   return nodes.map(node => {
     if (!node || typeof node !== 'object' || --budget.remaining < 0) throw new Error('Use up to 18 blocks in a composition.');
@@ -150,18 +150,21 @@ function normalizeNodes(nodes, depth, budget, collectionSlugs, routes) {
     const output = { kind, treatment };
     if (kind === 'group' && depth > 0) {
       return { ...output, ...(node.title === undefined ? {} : { title: text(node.title, 64) }),
-        columns: normalizeColumns(node.columns, 'composition'), children: normalizeNodes(node.children, depth - 1, budget, collectionSlugs, routes) };
+        columns: normalizeColumns(node.columns, 'composition'), children: normalizeNodes(node.children, depth - 1, budget, collectionLabels, routes) };
     }
     if (kind === 'copy' || kind === 'disclosure') return { ...output, title: text(node.title, 64), body: text(node.body, 260) };
     if (kind === 'link' && routes.has(node.route)) return { ...output, title: text(node.title, 64), route: node.route };
-    if (kind === 'count' && collectionSlugs.has(node.collection)) return { ...output, title: text(node.title, 64), collection: node.collection };
+    if (kind === 'count' && collectionLabels.has(node.collection)) {
+      const title = node.title === undefined ? `${collectionLabels.get(node.collection)} count` : text(node.title, 64);
+      return { ...output, title, collection: node.collection };
+    }
     throw new Error('Composition blocks must use approved routes, collections, and nesting.');
   });
 }
 
 function normalizeSections(items, entities, routes) {
   if (!Array.isArray(items) || items.length > 5) throw new Error('Use up to five supported sections per page.');
-  const collectionSlugs = new Set(entities.map(entity => entity.slug));
+  const collectionLabels = new Map(entities.map(({ slug, label }) => [slug, label]));
   return items.map(section => {
     if (!section || !Object.hasOwn(sections, section.type)) throw new Error('Blueprint contains an unknown section.');
     const heading = text(section.heading, 80);
@@ -170,11 +173,11 @@ function normalizeSections(items, entities, routes) {
     if (columns && !supportsColumns(component)) throw new Error('Choose a grid component to customize its columns.');
     const layout = { type: section.type, heading, component, ...(columns ? { columns } : {}) };
     if (section.type === 'composition') {
-      return { ...layout, nodes: normalizeNodes(section.nodes, 2, { remaining: 18 }, collectionSlugs, routes) };
+      return { ...layout, nodes: normalizeNodes(section.nodes, 2, { remaining: 18 }, collectionLabels, routes) };
     }
     if (section.type === 'metrics') {
       const { collections } = section;
-      if (!Array.isArray(collections) || !collections.length || collections.some(slug => !collectionSlugs.has(slug)) || new Set(collections).size !== collections.length) {
+    if (!Array.isArray(collections) || !collections.length || collections.some(slug => !collectionLabels.has(slug)) || new Set(collections).size !== collections.length) {
         throw new Error('Every metric must read a distinct collection in the blueprint.');
       }
       return { ...layout, collections };

@@ -129,6 +129,25 @@ test('repair avoids retrying a provider failure and preserves a valid first plan
   expect(partial.notice).toContain('custom composition');
 });
 
+test('repairs a MERN composition with a live count that omits its optional display title', async () => {
+  const propose = jest.fn(async input => {
+    const { example, correction } = JSON.parse(input);
+    if (correction) {
+      example.pages[0].sections.push({
+        type: 'composition', component: 'canvas-grid', heading: 'Studio workflow',
+        nodes: [{ kind: 'group', children: [{ kind: 'count', collection: 'projects' }] }]
+      });
+    }
+    return JSON.stringify(example);
+  });
+  const result = await planProject({ prompt: 'Build a MERN studio with clients, projects, and a custom composition.',
+    title: 'Fixture', planner: 'ai-repair', propose });
+  expect(result.planning).toEqual({ requests: 2, outcome: 'repaired' });
+  expect(result.spec.pages[0].sections.at(-1).nodes[0].children[0]).toMatchObject({
+    kind: 'count', collection: 'projects', title: 'Project count'
+  });
+});
+
 test('rejects an unavailable capability and includes the reason', async () => {
   await expect(planProject({ prompt: 'MERN inventory with payments', title: 'fixture' })).rejects.toThrow('separate implementation');
 });
