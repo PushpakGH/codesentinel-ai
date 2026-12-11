@@ -53,6 +53,16 @@ test('malformed output remains partial and a potential key is kept out of provid
   expect(generate).not.toHaveBeenCalled();
 });
 
+test('keeps Gemini authorization keys out of review and fix prompts even without a credential label', async () => {
+  const fixture = `const value = "AQ.${'A'.repeat(48)}-";`;
+  const generate = jest.fn();
+  const result = await reviewSource({ source: fixture, language: 'javascript', generate });
+  expect(result).toMatchObject({ status: 'partial', ai: 'blocked' });
+  const snapshot = { source: fixture, language: 'javascript', start: 0, end: fixture.length };
+  await expect(proposeFix(snapshot, { generate })).rejects.toThrow('may contain a credential');
+  expect(generate).not.toHaveBeenCalled();
+});
+
 test('reports unsupported local languages and honors cancellation', async () => {
   expect(await reviewSource({ source: 'print(1)', language: 'python', mode: 'local' })).toMatchObject({ status: 'skipped' });
   const controller = new AbortController();

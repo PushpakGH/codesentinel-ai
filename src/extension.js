@@ -572,15 +572,15 @@ function registerCommands(context) {
   callback: async () => {
     const apiKey = await vscode.window.showInputBox({
       prompt: '🔒 Enter your Gemini API Key (stored securely)',
-      placeHolder: 'AIza...',
+      placeHolder: 'Paste your key from Google AI Studio',
       password: true,
       ignoreFocusOut: true,
       validateInput: (value) => {
-        if (!value || value.trim().length === 0) {
+        if (!value.trim()) {
           return 'API key cannot be empty';
         }
-        if (!value.startsWith('AIza')) {
-          return 'Gemini API keys typically start with "AIza"';
+        if (/\s/.test(value.trim())) {
+          return 'API key cannot contain spaces or line breaks';
         }
         return null;
       }
@@ -588,7 +588,7 @@ function registerCommands(context) {
 
     if (apiKey) {
       try {
-        await configManager.saveApiKey(apiKey);
+        await configManager.saveApiKey(apiKey.trim());
         vscode.window.showInformationMessage('✅ API key saved securely!');
       } catch (error) {
         logger.error('Failed to save API key:', error);
@@ -675,33 +675,9 @@ async function showWelcomeMessage() {
     case 'Build Project':
       await vscode.commands.executeCommand('codeSentinel.generateProject');
       break;
-    case 'Configure API Key': {
-      const apiKey = await vscode.window.showInputBox({
-        prompt: 'Enter your Gemini API Key',
-        placeHolder: 'AIza...',
-        password: true,
-        ignoreFocusOut: true,
-        validateInput: (value) => {
-          if (!value || value.trim().length === 0) {
-            return 'API key cannot be empty';
-          }
-          if (!value.startsWith('AIza')) {
-            return 'Gemini API keys typically start with "AIza"';
-          }
-          return null;
-        }
-      });
-
-      if (apiKey) {
-        try {
-          await configManager.saveApiKey(apiKey);
-          vscode.window.showInformationMessage('✅ API key saved securely!');
-        } catch (error) {
-          vscode.window.showErrorMessage(`Failed to save API key: ${error.message}`);
-        }
-      }
+    case 'Configure API Key':
+      await vscode.commands.executeCommand('codeSentinel.configureApiKey');
       break;
-    }
 
     case 'Use Ollama (Local)':
       await vscode.workspace.getConfiguration('codeSentinel')

@@ -13,6 +13,7 @@ function fingerprint(source) {
 
 function hasSensitiveSource(source) {
   return /-----BEGIN [A-Z ]*PRIVATE KEY-----|\b(?:gh[pousr]_[a-zA-Z0-9]{24,}|AIza[a-zA-Z0-9_-]{30,}|AKIA[A-Z0-9]{16})\b/i.test(source) ||
+    /\bAQ\.[a-zA-Z0-9_-]{30,}/.test(source) ||
     /\b(?:api[_-]?key|client[_-]?secret|access[_-]?token|password)\s*[:=]\s*['"][^'"\r\n]{16,}['"]/i.test(source);
 }
 
