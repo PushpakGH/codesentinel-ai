@@ -74,6 +74,13 @@ async function exerciseInventory(browser, fixture, mongoUri, root) {
   page.on('pageerror', error => browserErrors.push(error.message));
   try {
     await assertRoute(page, url);
+    if (fixture.projectType === 'nextjs') {
+      await page.goto(url);
+      const question = page.getByRole('button', { name: 'What can I find here?' });
+      await question.click();
+      await page.locator('[data-slot="accordion-content"] p').waitFor();
+      assert.equal(await question.getAttribute('aria-expanded'), 'true');
+    }
     await page.goto(`${url}/items`);
     try { await page.getByText('Your saved records will appear here.').waitFor({ timeout: 10000 }); }
     catch (error) {
@@ -147,6 +154,15 @@ async function exerciseStudio(browser, fixture, mongoUri, root) {
     assert.equal(await page.locator('[data-component="canvas-grid"]').getAttribute('data-columns'), '3');
     await page.getByText('How do I track a project?', { exact: true }).click();
     await page.getByText('Record the work and choose a project phase.', { exact: true }).waitFor();
+    assert.equal(await page.locator('.registry-steps .step').first().evaluate(el => getComputedStyle(el).display), 'grid');
+    const briefs = page.getByRole('tab', { name: 'Briefs' });
+    const delivery = page.getByRole('tab', { name: 'Delivery' });
+    await briefs.press('ArrowRight');
+    await page.getByRole('tabpanel', { name: 'Delivery' }).getByText('Check milestones').waitFor();
+    assert.equal(await delivery.getAttribute('aria-selected'), 'true');
+    assert.equal(await briefs.getAttribute('aria-selected'), 'false');
+    await delivery.press('ArrowLeft');
+    await page.getByRole('tabpanel', { name: 'Briefs' }).getByText('Read the brief').waitFor();
     await page.goto(`${url}/clients`);
     await page.getByLabel('Client name').fill('Fern Workshop');
     await page.getByRole('button', { name: 'Add client' }).click();
@@ -209,7 +225,7 @@ async function exerciseStudio(browser, fixture, mongoUri, root) {
     for (const [width, height] of [[390, 844], [768, 1024], [1440, 900]]) {
       await page.setViewportSize({ width, height });
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
-      if (process.env.KEEP_BUILDER_FIXTURES) await page.screenshot({ path: path.join(root, `studio-${width}.png`) });
+      if (process.env.KEEP_BUILDER_FIXTURES) await page.screenshot({ path: path.join(root, `studio-${width}.png`), fullPage: true });
     }
     assert.deepEqual(browserErrors, []);
     console.log('mern studio blueprint: relationships, keyboard sorting, numeric order, filtering, archive, live counts, and persistence passed');
@@ -237,9 +253,9 @@ async function main() {
       }), mongo);
       uri = `mongodb://127.0.0.1:${port}`;
     }
-    const cases = [['vite-react', 'vite-react', 'Build a React + Vite site for a botanical festival with an About page'], ['nextjs', 'nextjs', 'Build a Next.js MongoDB inventory with an About page'],
+    const cases = [['vite-react', 'vite-react', 'Build a React + Vite site for a botanical festival with an About page'], ['nextjs', 'nextjs', 'Build a Next.js MongoDB inventory with an About page and FAQ'],
       ['mern', 'mern', 'Build a MERN inventory with an About page'], ['events', 'mern', 'Build a MERN event check-in app'],
-      ['studio', 'mern', 'Build Fieldwork Studio for clients and projects']];
+      ['studio', 'mern', 'Build Fieldwork Studio for clients and projects with daisyUI Steps']];
     const proposals = {
       'vite-react': async input => {
         const { example } = JSON.parse(input);
@@ -249,10 +265,13 @@ async function main() {
         home.heading = 'Glasshouse Weekend';
         home.hero = 'poster';
         home.body = 'Step inside the glasshouses for plant workshops, evening walks, and a closer look at the plants that thrive under glass.';
-        home.sections.push({ type: 'features', component: 'bento', heading: 'Inside the glasshouse', items: [
+        home.sections.push({ type: 'features', component: 'daisyui-card', heading: 'Inside the glasshouse', items: [
           { title: 'Evening walks', body: 'Follow the collection through the glasshouses after the doors close.' },
           { title: 'Propagation workshop', body: 'Learn to take a cutting and care for it at home.' },
           { title: 'Plant conversations', body: 'Talk to the gardeners about growing under glass.' }
+        ] }, { type: 'faq', component: 'shadcn-accordion', heading: 'Before your visit', items: [
+          { title: 'What should I bring?', body: 'Bring a notebook and a pencil.' },
+          { title: 'Where do we meet?', body: 'Meet at the glasshouse entrance.' }
         ] });
         return JSON.stringify(example);
       },
@@ -273,19 +292,29 @@ async function main() {
           ] },
           { kind: 'count', treatment: 'panel', collection: 'clients', title: 'Active clients' },
           { kind: 'link', treatment: 'panel', title: 'Review client list', route: '/clients' }
+        ] }, { type: 'composition', component: 'base-ui-tabs', heading: 'Project guides', nodes: [
+          { kind: 'group', title: 'Briefs', children: [{ kind: 'link', title: 'Read the brief', route: '/projects' }] },
+          { kind: 'group', title: 'Delivery', children: [{ kind: 'link', title: 'Check milestones', route: '/projects' }] }
         ] });
         return JSON.stringify(example);
       }
     };
     const results = await Promise.all(cases.map(([name, choice, prompt]) => buildProject({ projectPath: path.join(root, name), choice, prompt }, {
-      approve: async () => true, onProgress: message => console.log(`${name}: ${message}`), propose: proposals[name]
+      approve: async ({ spec }) => ['nextjs', 'studio'].includes(name) ? { spec, testMongo: true } : true,
+      onProgress: message => console.log(`${name}: ${message}`), propose: proposals[name]
     })));
     for (const result of results) {
       assert.equal(result.status, 'verified', result.error);
       const evidence = JSON.parse(await fs.readFile(path.join(result.projectPath, result.reportPath), 'utf8'));
       assert.deepEqual(evidence, result.report);
       assert.ok(evidence.checks.some(step => step.check === 'server startup' && step.evidence?.builtJavaScriptServed));
-      assert.deepEqual(result.validation.checks, ['npm ci', 'typecheck', 'test:contract', 'build', 'server startup']);
+      const mongo = [results[1], results[4]].includes(result);
+      assert.deepEqual(result.validation.checks, ['npm ci', 'typecheck', 'test:contract', 'build', 'server startup', ...(mongo ? ['MongoDB persistence'] : [])]);
+      if (mongo) {
+        const proof = evidence.checks.find(step => step.check === 'MongoDB persistence').evidence;
+        assert.equal(proof.apiRestart, true);
+        assert.deepEqual(proof.collections, result === results[1] ? ['items'] : ['clients', 'projects']);
+      }
     }
     assert.equal(results[4].planSource, 'ai');
     browser = await chromium.launch({ executablePath: process.env.BUILDER_CHROMIUM || undefined });
@@ -294,6 +323,18 @@ async function main() {
     await page.goto(vite.url);
     await page.getByRole('heading', { name: 'Glasshouse Weekend', exact: true }).waitFor();
     assert.equal(await page.locator('[data-component="poster"]').count(), 1);
+    assert.equal(await page.locator('.card-body').first().evaluate(el => getComputedStyle(el).display), 'flex');
+    const first = page.getByRole('button', { name: 'What should I bring?' });
+    const second = page.getByRole('button', { name: 'Where do we meet?' });
+    await first.press('Enter');
+    await page.getByText('Bring a notebook and a pencil.').waitFor();
+    await first.press('ArrowDown');
+    assert.ok(await second.evaluate(el => el === document.activeElement));
+    await page.keyboard.press('Space');
+    await page.getByText('Meet at the glasshouse entrance.').waitFor();
+    assert.equal(await first.getAttribute('aria-expanded'), 'false');
+    assert.equal(await second.getAttribute('aria-expanded'), 'true');
+    assert.equal(await page.locator('.skip').evaluate(el => getComputedStyle(el).clipPath), 'inset(50%)');
     for (const [width, height] of [[390, 844], [768, 1024], [1440, 900]]) {
       await page.setViewportSize({ width, height });
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));

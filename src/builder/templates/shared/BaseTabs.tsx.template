@@ -1,0 +1,20 @@
+import { Tabs } from '@base-ui/react/tabs';
+import type { RegistrySectionProps } from './RegistrySections';
+
+export function BaseTabs({ section, renderNode }: RegistrySectionProps) {
+  if (section.type !== 'composition') return null;
+  return <Tabs.Root defaultValue="0">
+    <Tabs.List className="registry-tab-list" aria-label={section.heading} activateOnFocus>
+      {section.nodes.map((node, index) =>
+        <Tabs.Tab key={index} value={String(index)} className="registry-tab">
+          {node.title || `Panel ${index + 1}`}
+        </Tabs.Tab>
+      )}
+    </Tabs.List>
+    {section.nodes.map((node, index) =>
+      <Tabs.Panel key={index} value={String(index)} className="registry-panel">
+        {renderNode(node.kind === 'group' ? { ...node, title: undefined } : node)}
+      </Tabs.Panel>
+    )}
+  </Tabs.Root>;
+}

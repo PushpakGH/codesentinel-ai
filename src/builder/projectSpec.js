@@ -3,7 +3,7 @@ const SPEC_VERSION = 2;
 const MAX_PROMPT_LENGTH = 6000;
 const PLANNERS = ['template', 'ai', 'ai-repair'];
 const { layouts, sections, fieldExamples, guidance, designGuidance, responseSchema } = require('./blueprintContext');
-const { recommendDesign, defaultBlocks, supportsColumns, searchDesignBlocks, searchDesignReferences } = require('../registry/designBlocks');
+const { blocks, recommendDesign, defaultBlocks, supportsColumns, searchDesignBlocks, searchDesignReferences, suggestSection } = require('../registry/designBlocks');
 const { normalizeDesign, normalizeComponent, normalizeColumns } = require('./designPlan');
 const SLUG = /^[a-z][a-z0-9-]{0,30}$/;
 
@@ -76,14 +76,28 @@ function createLocalSpec(prompt, stack, title) {
     const label = words[0].toUpperCase() + words.slice(1);
     pages.push({ route, label, heading: label, body: `${label} at ${name}.`, sections: [] });
   }
+  if (/\b(?:tabs|tabbed)\b/i.test(prompt)) {
+    const nodes = [
+      ...entities.map(entity => ({ kind: 'group', title: entity.label, children: [
+        { kind: 'count', collection: entity.slug, title: `${entity.label} records` },
+        { kind: 'link', route: `/${entity.slug}`, title: `Manage ${entity.slug}` }
+      ] })),
+      ...pages.slice(1).map(page => ({ kind: 'link', route: page.route, title: page.label }))
+    ];
+    if (nodes.length >= 2) home.sections.push({ type: 'composition', heading: 'Quick access', nodes: nodes.slice(0, 8) });
+  }
   if (/\bfaq\b/i.test(prompt)) {
     const faqPage = pages.find(page => /\/(?:faq|visit|help)$/.test(page.route)) || home;
-    faqPage.sections.push({ type: 'faq', heading: 'Common questions', items: [{ title: 'What can I find here?', body: home.body }] });
+    faqPage.sections.push({ type: 'faq', heading: 'Common questions',
+      items: [{ title: 'What can I find here?', body: home.body }] });
   }
   for (const page of pages.slice(1)) {
     page.hero = searchDesignBlocks(`${page.label} ${page.body}`, { slot: 'hero', style: layout, limit: 1 })[0]?.name ??
       (database ? defaultBlocks.hero : 'editorial-lead');
   }
+  for (const page of pages) page.sections = page.sections.map(section => ({
+    ...section, component: section.component ?? suggestSection(section, prompt)
+  }));
   return { title: name, description: home.body, layout, design: direction.design, pages, entities };
 }
 
@@ -126,6 +140,13 @@ function normalizeEntities(candidate, allowsDatabase, routes) {
     selections.set(item.slug, { slug: item.slug, label: text(item.label, 40), view, fields });
     routes.add(`/${item.slug}`);
   }
+  const entities = [...selections.values()];
+  creationOrder(entities);
+  return entities;
+}
+
+function creationOrder(entities) {
+  const selections = new Map(entities.map(entity => [entity.slug, entity]));
   const visited = new Set();
   function checkRelation(slug, chain) {
     if (!selections.has(slug)) throw new Error('A relationship points to an unknown collection.');
@@ -137,7 +158,7 @@ function normalizeEntities(candidate, allowsDatabase, routes) {
     visited.add(slug);
   }
   for (const slug of selections.keys()) checkRelation(slug, []);
-  return [...selections.values()];
+  return [...visited].map(slug => selections.get(slug));
 }
 
 function normalizeNodes(nodes, depth, budget, collectionLabels, routes) {
@@ -162,17 +183,22 @@ function normalizeNodes(nodes, depth, budget, collectionLabels, routes) {
   });
 }
 
-function normalizeSections(items, entities, routes) {
+function normalizeSections(items, entities, routes, prompt) {
   if (!Array.isArray(items) || items.length > 5) throw new Error('Use up to five supported sections per page.');
   const collectionLabels = new Map(entities.map(({ slug, label }) => [slug, label]));
   return items.map(section => {
     if (!section || !Object.hasOwn(sections, section.type)) throw new Error('Blueprint contains an unknown section.');
     const heading = text(section.heading, 80);
-    const component = normalizeComponent(section.component, section.type);
+    const fallback = prompt && section.component === undefined ? suggestSection({ ...section, heading }, prompt) : undefined;
+    const component = normalizeComponent(section.component, section.type, fallback);
     const columns = normalizeColumns(section.columns, section.type);
     if (columns && !supportsColumns(component)) throw new Error('Choose a grid component to customize its columns.');
     const layout = { type: section.type, heading, component, ...(columns ? { columns } : {}) };
     if (section.type === 'composition') {
+      const { minNodes, label } = blocks[component];
+      if (minNodes && (!Array.isArray(section.nodes) || section.nodes.length < minNodes)) {
+        throw new Error(`${label} needs at least ${minNodes} top-level composition blocks.`);
+      }
       return { ...layout, nodes: normalizeNodes(section.nodes, 2, { remaining: 18 }, collectionLabels, routes) };
     }
     if (section.type === 'metrics') {
@@ -187,7 +213,7 @@ function normalizeSections(items, entities, routes) {
   });
 }
 
-function validateSpec(candidate, starter, stack) {
+function validateSpec(candidate, starter, stack, prompt) {
   if (!candidate || !Array.isArray(candidate.pages) || !candidate.pages.length || candidate.pages.length > 10) {
     throw new Error('Blueprint must define one to ten pages.');
   }
@@ -210,7 +236,7 @@ function validateSpec(candidate, starter, stack) {
   const suggestedHero = recommendDesign('', layout, Boolean(entities.length)).hero;
   for (const page of pages) {
     page.hero = normalizeComponent(page.hero, 'hero', page.route === '/' ? suggestedHero : defaultBlocks.hero);
-    page.sections = normalizeSections(page.sections, entities, routes);
+    page.sections = normalizeSections(page.sections, entities, routes, prompt);
     if (page.action) {
       if (!routes.has(page.action.route)) throw new Error('Page actions must lead to a route in the blueprint.');
       page.action = { label: text(page.action.label, 36), route: page.action.route };
@@ -246,12 +272,13 @@ async function planProject({ prompt, choice, title, propose, signal, planner }) 
     { style: starter.layout, limit: 4 }).map(item => item.name)]));
   const designReferences = searchDesignReferences(prompt, starter.layout).slice(0, 3)
     .map(({ label, description }) => ({ name: label, idea: description }));
-  const context = JSON.stringify({ stack, request: prompt, databaseEnabled, example: starter,
+  const requestedRoutes = starter.pages.map(page => page.route).filter(route => route !== '/');
+  const context = JSON.stringify({ stack, request: prompt, databaseEnabled, requestedRoutes, example: starter,
     designCatalog: suggestions, routeMatches, designReferences, designOptions: responseSchema.properties.design,
     sections: Object.values(sections).map(section => section.shape).filter(section => databaseEnabled || section.type !== 'metrics'),
     ...(databaseEnabled ? { fieldExamples } : {}) });
   const options = { signal, maxTokens: 4200, stream: false, temperature: 0.25, jsonSchema: responseSchema,
-    systemPrompt: `CodeSentinel Blueprint v${SPEC_VERSION}. Return one JSON object shaped like example, including design and a hero for every page. ${guidance.product} ${guidance.architecture} ${guidance.implementation} ${designGuidance.direction} ${designGuidance.composition} ${designGuidance.quality} Use designCatalog for component IDs. Treat routeMatches as suggestions and designReferences as interaction guidance, and choose components for the actual page jobs, including new routes. Apply the requested name and paths. Use pages[].action={label,route} for navigation. Entity routes are generated automatically; keep them out of pages. Keep databaseEnabled and stack fixed. Return data only, without code or asset URLs.` };
+    systemPrompt: `CodeSentinel Blueprint v${SPEC_VERSION}. Return one JSON object shaped like example, including design and a hero for every page. ${guidance.product} ${guidance.architecture} ${guidance.implementation} ${designGuidance.direction} ${designGuidance.composition} ${designGuidance.quality} Select IDs from designCatalog for the job of each page. Library entries in designCatalog are backed by build-ready upstream packages. Prefer them when their interaction fits the request. For base-ui-tabs create at least two top-level groups with descriptive titles. Treat routeMatches as suggestions and designReferences as interaction guidance. Apply the requested name and paths. Use pages[].action={label,route} for navigation. Entity routes are generated automatically; keep them out of pages. Keep databaseEnabled and stack fixed. Return data only, without code or asset URLs.` };
   let requests = 0;
   async function request(input) {
     requests++;
@@ -265,9 +292,16 @@ async function planProject({ prompt, choice, title, propose, signal, planner }) 
     try { proposed = JSON.parse(response.trim().replace(/^```(?:json)?\s*([\s\S]*?)\s*```$/i, '$1')); }
     catch { return { issue: 'Return parseable JSON that matches the blueprint example.' }; }
     let spec;
-    try { spec = validateSpec(proposed, starter, stack); }
+    try { spec = validateSpec(proposed, starter, stack, prompt); }
     catch (error) { return { issue: error.message }; }
     const issues = [];
+    const planned = new Set([...spec.pages.map(page => page.route), ...spec.entities.map(entity => `/${entity.slug}`)]);
+    const missing = requestedRoutes.filter(route => !planned.has(route));
+    if (missing.length) issues.push(`Include the requested routes ${missing.join(', ')}.`);
+    const selected = new Set(spec.pages.flatMap(page => [page.hero, ...page.sections.map(section => section.component)]));
+    const requestedIds = new Set(prompt.toLowerCase().match(/[a-z]+(?:-[a-z]+)+/g));
+    const omitted = Object.keys(blocks).filter(id => requestedIds.has(id) && !selected.has(id));
+    if (omitted.length) issues.push(`Check the requested components ${omitted.join(', ')}.`);
     if (!proposed.design || proposed.pages.some(page => !page.hero)) issues.push('Specify the design and a hero component on every page.');
     if (/\b(?:custom|bespoke)\s+(?:section|composition)\b|\bcomposition\s+section\b/i.test(prompt) &&
         !spec.pages.some(page => page.sections.some(section => section.type === 'composition'))) {
@@ -303,4 +337,4 @@ function proposeWithConfiguredProvider(context, options) {
   });
 }
 
-module.exports = { STACKS, SPEC_VERSION, MAX_PROMPT_LENGTH, PLANNERS, planProject, selectStack, validateSpec, restoreSpec, proposeWithConfiguredProvider };
+module.exports = { STACKS, SPEC_VERSION, MAX_PROMPT_LENGTH, PLANNERS, planProject, selectStack, validateSpec, restoreSpec, creationOrder, proposeWithConfiguredProvider };

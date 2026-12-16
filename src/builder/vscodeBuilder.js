@@ -2,6 +2,7 @@ const vscode = require('vscode');
 const { buildProject } = require('./buildProject');
 const { STACKS, proposeWithConfiguredProvider } = require('./projectSpec');
 const { describeBlueprint } = require('./blueprintArtifacts');
+const { blocks } = require('../registry/designBlocks');
 
 async function runBuilder(request, onProgress, signal) {
   if (!vscode.workspace.isTrusted) return { status: 'failed', success: false, error: 'Trust the workspace before building a project.' };
@@ -19,25 +20,35 @@ async function runBuilder(request, onProgress, signal) {
       return await buildProject({ ...request, install }, {
         signal: controller.signal,
         approve: async ({ spec, source, notice }, destination, willInstall) => {
+          const mongo = willInstall && spec.entities.length > 0;
+          const fullCheck = 'Build and Test MongoDB';
+          const extra = mongo ? [fullCheck] : [];
+          const libraries = new Set(spec.pages.flatMap(page => page.sections.map(section => blocks[section.component]))
+            .filter(block => block.registry).map(block => block.label));
           const details = [
             destination, `${STACKS[spec.stack]} · ${source === 'ai' ? 'AI blueprint' : 'Saved or local blueprint'}`,
             `Design: ${spec.design.palette} palette · ${spec.design.typography} typography · ${spec.design.navigation} navigation`,
             `Pages: ${spec.pages.map(page => page.route).join(', ')}`,
+            libraries.size && `Library components: ${[...libraries].join(', ')}`,
             spec.entities.length ? `MongoDB collections: ${spec.entities.map(entity => entity.slug).join(', ')}` : 'Scope: informational pages',
             willInstall ? 'Install locked dependencies, check types, test contracts, build, and start the app for a local check.' : 'Write source files. Install and verification are disabled in settings.',
+            mongo && 'Optional MongoDB test uses a temporary local mongod from PATH. It checks writes after an API restart and removes the test database. Build Project skips this test.',
             notice
           ].filter(Boolean).join('\n');
-          const choice = await vscode.window.showInformationMessage(`Build ${spec.title}?`, { modal: true, detail: details }, 'Review Design', 'Review Blueprint', 'Build Project');
-          if (choice === 'Review Design') return require('./designReview').editDesign(spec, { signal: controller.signal, canRevise: useAI });
+          const choice = await vscode.window.showInformationMessage(`Build ${spec.title}?`, { modal: true, detail: details }, 'Review Design', 'Review Blueprint', 'Build Project', ...extra);
+          if (choice === fullCheck && mongo) return { spec, testMongo: true };
+          if (choice === 'Review Design') return require('./designReview').editDesign(spec, { signal: controller.signal, canRevise: useAI, mongo });
           if (choice !== 'Review Blueprint') return choice === 'Build Project';
           const preview = await vscode.workspace.openTextDocument({ language: 'markdown', content: describeBlueprint(spec) });
           await vscode.window.showTextDocument(preview, { preview: true });
-          const followUp = await vscode.window.showInformationMessage(`Use this blueprint for ${spec.title}?`, 'Build Project', 'Edit Blueprint');
+          const followUp = await vscode.window.showInformationMessage(`Use this blueprint for ${spec.title}?`, 'Build Project', 'Edit Blueprint', ...extra);
+          if (followUp === fullCheck && mongo) return { spec, testMongo: true };
           if (followUp !== 'Edit Blueprint') return followUp === 'Build Project';
           const draft = await vscode.workspace.openTextDocument({ language: 'json', content: JSON.stringify(spec, null, 2) });
           await vscode.window.showTextDocument(draft, { preview: false });
-          if (await vscode.window.showInformationMessage('Edit the blueprint in this editor, then validate it.', 'Validate and Build') !== 'Validate and Build') return false;
-          try { return { spec: JSON.parse(draft.getText()) }; }
+          const finish = await vscode.window.showInformationMessage('Edit the blueprint in this editor, then validate it.', 'Validate and Build', ...extra);
+          if (!finish) return false;
+          try { return { spec: JSON.parse(draft.getText()), testMongo: mongo && finish === fullCheck }; }
           catch { throw new Error('The edited blueprint contains invalid JSON.'); }
         },
         propose: useAI ? (context, options) => {
@@ -71,7 +82,9 @@ function showBuildResult(result) {
     return;
   }
   const label = result.status === 'prepared' ? 'Project files prepared. Install dependencies and verify the build.' : 'Project built, typechecked, and started successfully.';
-  const message = [label, result.database && 'Start MongoDB or configure MONGODB_URI to use the records page.', result.notice].filter(Boolean).join(' ');
+  const tested = result.report?.checks.some(check => check.check === 'MongoDB persistence' && check.status === 'passed');
+  const message = [label, result.database && (tested ? 'MongoDB passed the isolated restart test.' : 'MongoDB persistence was not tested.'),
+    result.database && 'Start MongoDB or configure MONGODB_URI to use the records page.', result.notice].filter(Boolean).join(' ');
   void vscode.window.showInformationMessage(message, 'Open Folder', ...(result.report ? ['Build Report'] : []))
     .then(action => {
       if (action === 'Open Folder') return vscode.commands.executeCommand('vscode.openFolder', vscode.Uri.file(result.projectPath), true);

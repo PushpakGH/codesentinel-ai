@@ -13,7 +13,31 @@ const blocks = {
   'metric-strip': { slot: 'metrics', label: 'Metric strip', description: 'A compact row of live counts linked to their records.', tags: ['metrics', 'workspace', 'dashboard', 'admin', 'inventory'] },
   'metric-shelf': { slot: 'metrics', label: 'Metric shelf', description: 'Individual live count cards with more space for emphasis.', tags: ['metrics', 'studio', 'data', 'dashboard'] },
   'canvas-grid': { slot: 'composition', label: 'Modular canvas', description: 'Compose content, links, disclosures, or live counts into a responsive multi-column section.', tags: ['custom', 'composition', 'modular', 'grid', 'dashboard', 'bento'] },
-  'canvas-stack': { slot: 'composition', label: 'Story stack', description: 'Build a sequential section using independently styled groups and content.', tags: ['custom', 'composition', 'story', 'editorial', 'process'] }
+  'canvas-stack': { slot: 'composition', label: 'Story stack', description: 'Build a sequential section using independently styled groups and content.', tags: ['custom', 'composition', 'story', 'editorial', 'process'] },
+  'daisyui-card': {
+    slot: 'features', label: 'daisyUI Cards', registry: 'daisyui', upstreamName: 'card', license: 'MIT',
+    url: 'https://daisyui.com/components/card/', entry: 'DaisyCards', dependency: 'daisyui',
+    description: 'Group services, resources or offerings in responsive cards with individual titles and summaries.',
+    tags: ['features', 'cards', 'services', 'offerings', 'resources', 'catalog', 'grid']
+  },
+  'daisyui-steps': {
+    slot: 'steps', label: 'daisyUI Steps', registry: 'daisyui', upstreamName: 'steps', license: 'MIT',
+    url: 'https://daisyui.com/components/steps/', entry: 'DaisySteps', dependency: 'daisyui',
+    description: 'Show an ordered workflow with numbered, connected steps and a description for each task.',
+    tags: ['steps', 'sequence', 'onboarding', 'process', 'workflow', 'guide']
+  },
+  'shadcn-accordion': {
+    slot: 'faq', label: 'shadcn Accordion', registry: 'shadcn', upstreamName: 'accordion', license: 'MIT',
+    url: 'https://ui.shadcn.com/docs/components/radix/accordion', entry: 'ShadcnAccordion', dependency: '@radix-ui/react-accordion',
+    description: 'Show concise answers in a keyboard-operable accordion, with one open answer at a time.',
+    tags: ['faq', 'help', 'accordion', 'disclosure', 'questions', 'support']
+  },
+  'base-ui-tabs': {
+    slot: 'composition', label: 'Base UI Tabs', registry: 'base-ui', upstreamName: 'tabs', license: 'MIT', minNodes: 2,
+    url: 'https://base-ui.com/react/components/tabs', entry: 'BaseTabs', dependency: '@base-ui/react',
+    description: 'Use two or more titled groups as tabs for related tasks, links, or live data within one workspace section.',
+    tags: ['composition', 'tabs', 'workspace', 'dashboard', 'navigation', 'switcher', 'grouped']
+  }
 };
 
 const palettes = {
@@ -31,13 +55,11 @@ const spacingChoices = ['compact', 'balanced', 'spacious'];
 const radiusChoices = ['crisp', 'soft', 'round'];
 const navigationChoices = ['top', 'rail'];
 const motionChoices = ['none', 'subtle'];
-const columnBlocks = ['bento', 'feature-matrix', 'milestone-grid', 'metric-strip', 'metric-shelf', 'canvas-grid'];
+const columnBlocks = ['bento', 'daisyui-card', 'feature-matrix', 'milestone-grid', 'metric-strip', 'metric-shelf', 'canvas-grid'];
 const supportsColumns = id => columnBlocks.includes(id);
 const references = [
   { name: 'dashboard-01', registry: 'shadcn', label: 'Dashboard block', description: 'Compose navigation and data views around the records people use most.',
     tags: ['workspace', 'dashboard', 'table', 'inventory', 'sidebar'], url: 'https://ui.shadcn.com/blocks', license: 'MIT' },
-  { name: 'accordion', registry: 'shadcn', label: 'Accordion', description: 'Organize related disclosures for help and FAQs with clear keyboard interaction.',
-    tags: ['faq', 'help', 'disclosure', 'questions'], url: 'https://ui.shadcn.com/docs/components/accordion', license: 'MIT' },
   { name: 'data-table', registry: 'react-aria', label: 'React Aria Table', description: 'Interactive tabular records with directional navigation, sorting, and selection.',
     tags: ['table', 'records', 'inventory', 'dashboard', 'sorting'], url: 'https://react-aria.adobe.com/Table', license: 'Apache-2.0' }
 ];
@@ -49,18 +71,19 @@ function rank(query, entries, style) {
   const words = new Set(phrase.match(/[a-z]+/g) || []);
   const nameQuery = phrase.replace(/\s+/g, '-');
   return entries.map(entry => {
-    const keywords = new Set([entry.slot, ...entry.tags, ...entry.label.toLowerCase().split(' ')]);
+    const keywords = new Set([entry.slot, entry.registry, entry.upstreamName, ...entry.tags, ...entry.label.toLowerCase().split(' ')]);
     const matches = [...words].filter(word => keywords.has(word)).length;
-    const score = nameQuery === entry.name ? 1 : Math.min(.94, matches * .23 + (entry.tags.includes(style) ? .12 : 0));
-    return { ...entry, score: matches || nameQuery === entry.name ? score : 0 };
+    const exact = nameQuery === entry.name || nameQuery === entry.upstreamName;
+    const score = exact ? 1 : Math.min(.94, matches * .23 + (entry.tags.includes(style) ? .12 : 0));
+    return { ...entry, score: matches || exact ? score : 0 };
   }).filter(entry => !phrase || entry.score > 0).sort(compare);
 }
 
-function searchDesignBlocks(query, { slot, style, limit = 12 } = {}) {
+function searchDesignBlocks(query, { slot, style, registry, limit = 12 } = {}) {
   const entries = Object.entries(blocks)
     .filter(([, entry]) => !slot || entry.slot === slot)
-    .map(([name, entry]) => ({ name, ...entry, columns: supportsColumns(name), registry: 'codesentinel', installation: 'project-builder', license: 'MIT' }));
-  return rank(query, entries, style).slice(0, limit);
+    .map(([name, entry]) => ({ name, registry: 'codesentinel', license: 'MIT', ...entry, columns: supportsColumns(name), installation: 'project-builder' }));
+  return rank(query, registry ? entries.filter(entry => entry.registry === registry) : entries, style).slice(0, limit);
 }
 
 function searchDesignReferences(query, style) {
@@ -69,6 +92,18 @@ function searchDesignReferences(query, style) {
 
 function componentFits(name, slot) {
   return typeof name === 'string' && Object.hasOwn(blocks, name) && blocks[name].slot === slot;
+}
+
+// Respect explicit choices. Fill open slots from the same compatible set used by Design Review.
+function suggestSection(section, prompt) {
+  const slot = section.type;
+  const matches = searchDesignBlocks(`${prompt} ${section.heading} ${slot}`, { slot })
+    .filter(item => (!section.columns || item.columns) && (!item.minNodes || section.nodes?.length >= item.minNodes));
+  const explicit = matches.find(item => prompt.toLowerCase().includes(item.name));
+  if (explicit) return explicit.name;
+  if (slot === 'composition' && !/\b(?:tabs?|tabbed|switcher)\b/i.test(`${prompt} ${section.heading}`)) return defaultBlocks.composition;
+  matches.sort((a, b) => b.score - a.score || Number(!!b.entry) - Number(!!a.entry));
+  return matches[0]?.name ?? defaultBlocks[slot];
 }
 
 function recommendDesign(prompt, layout, hasDatabase) {
@@ -81,7 +116,9 @@ function recommendDesign(prompt, layout, hasDatabase) {
     const entries = searchDesignBlocks('', { slot, style: layout });
     const ranked = [...searchDesignBlocks(prompt, { slot, style: layout }), ...entries];
     const unique = [...new Map(ranked.map(entry => [entry.name, entry])).keys()];
-    return [slot, unique.map(name => ({ id: name, use: blocks[name].description, ...(supportsColumns(name) ? { columns: true } : {}) }))];
+    return [slot, unique.map(name => ({ id: name, use: blocks[name].description,
+      ...(blocks[name].registry ? { library: blocks[name].registry, upstream: blocks[name].upstreamName, minNodes: blocks[name].minNodes } : {}),
+      ...(supportsColumns(name) ? { columns: true } : {}) }))];
   }));
   const palette = /\b(?:dark|terminal|mono(?:chrome)?)\b/i.test(prompt) ? 'graphite'
     : /\b(?:cobalt|blue)\b/i.test(prompt) ? 'cobalt' : defaults.palette;
@@ -92,4 +129,4 @@ function recommendDesign(prompt, layout, hasDatabase) {
 }
 
 module.exports = { blocks, palettes, slots, defaultBlocks, fontChoices, spacingChoices, radiusChoices, navigationChoices,
-  motionChoices, componentFits, recommendDesign, searchDesignBlocks, searchDesignReferences, supportsColumns };
+  motionChoices, componentFits, recommendDesign, searchDesignBlocks, searchDesignReferences, suggestSection, supportsColumns };

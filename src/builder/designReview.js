@@ -40,7 +40,7 @@ async function reviseDesign(spec, feedback, signal, propose = proposeWithConfigu
   return validateSpec({ ...spec, design: { ...spec.design, ...revision.design }, pages }, spec, spec.stack);
 }
 
-async function editDesign(initial, { signal, canRevise }) {
+async function editDesign(initial, { signal, canRevise, mongo = false }) {
   let draft = structuredClone(initial);
   let route = '/';
   const stylesheet = await fs.readFile(path.join(__dirname, 'templates', 'shared', 'site.css.template'), 'utf8');
@@ -52,16 +52,21 @@ async function editDesign(initial, { signal, canRevise }) {
   const close = panel.onDidDispose(cancel);
   signal.addEventListener('abort', cancel, { once: true });
   const pick = (items, title) => vscode.window.showQuickPick(items, { title, ignoreFocusOut: true }, cancellation.token);
-  const chooseBlock = async (slot, current) => pick(searchDesignBlocks('', { slot }).map(item => ({
-    label: item.label, id: item.name, description: item.name === current ? 'Selected' : '', detail: item.description
-  })), 'Choose a project component');
+  const chooseBlock = async (slot, current, section) => pick(searchDesignBlocks('', { slot })
+    .filter(item => !item.minNodes || section?.nodes?.length >= item.minNodes)
+    .map(item => ({
+      label: item.label, id: item.name, description: item.name === current ? 'Selected' : '',
+      detail: item.dependency ? `${item.dependency} · ${item.description}` : item.description
+    })), 'Choose a project component');
 
   try {
     while (!cancellation.token.isCancellationRequested) {
       panel.webview.html = renderDesignPreview(draft, route, stylesheet, randomBytes(16).toString('hex'));
       const page = draft.pages.find(item => item.route === route);
       const entity = draft.entities.find(item => `/${item.slug}` === route);
-      const items = [{ label: 'Build with this design', id: 'build' }, { label: 'Preview another page', id: 'page', description: route },
+      const items = [{ label: 'Build with this design', id: 'build' },
+        ...(mongo ? [{ label: 'Build and Test MongoDB', id: 'testMongo', detail: 'Use a temporary local mongod and check records across an API restart.' }] : []),
+        { label: 'Preview another page', id: 'page', description: route },
         ...designChoices.map(([id, label]) => ({ id, label, description: palettes[draft.design[id]]?.label || draft.design[id] })),
         { label: 'Custom accent color', id: 'accent', description: draft.design.accent || 'Palette default' },
         ...(canRevise ? [{ label: 'Ask AI to revise the design', id: 'revise', description: 'One provider request' }] : [])];
@@ -77,6 +82,7 @@ async function editDesign(initial, { signal, canRevise }) {
       const picked = await pick(items, 'Review and customize the project design');
       if (!picked || cancellation.token.isCancellationRequested) return false;
       if (picked.id === 'build') return JSON.stringify(draft) === JSON.stringify(initial) ? true : { spec: draft };
+      if (picked.id === 'testMongo') return { spec: JSON.stringify(draft) === JSON.stringify(initial) ? initial : draft, testMongo: true };
 
       if (picked.id === 'page') {
         const result = await pick([...draft.pages.map(entry => ({ label: entry.heading, description: entry.route })),
@@ -87,7 +93,7 @@ async function editDesign(initial, { signal, canRevise }) {
         if (result) page.hero = result.id;
       } else if (picked.id === 'section') {
         const section = page.sections[picked.index];
-        const result = await chooseBlock(section.type, section.component);
+        const result = await chooseBlock(section.type, section.component, section);
         if (result) {
           section.component = result.id;
           if (!supportsColumns(result.id)) delete section.columns;

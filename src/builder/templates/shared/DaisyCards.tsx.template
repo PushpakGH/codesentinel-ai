@@ -1,0 +1,16 @@
+import 'daisyui/components/card.css';
+import type { RegistrySectionProps } from './RegistrySections';
+
+export function DaisyCards({ section }: RegistrySectionProps) {
+  if (section.type !== 'features') return null;
+  return <ul className="registry-cards">
+    {section.items.map((item, index) =>
+      <li className="card card-border" key={index}>
+        <div className="card-body">
+          <h3 className="card-title">{item.title}</h3>
+          <p>{item.body}</p>
+        </div>
+      </li>
+    )}
+  </ul>;
+}

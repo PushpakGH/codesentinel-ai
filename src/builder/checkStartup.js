@@ -12,7 +12,7 @@ async function reservePort() {
   return port;
 }
 
-async function checkStartup(cwd, spec, signal) {
+async function checkStartup(cwd, spec, signal, { mongoUri, exercise } = {}) {
   const { node, env } = await getNpm(signal);
   const port = await reservePort();
   signal?.throwIfAborted();
@@ -21,6 +21,7 @@ async function checkStartup(cwd, spec, signal) {
     'vite-react': ['node_modules/vite/bin/vite.js', 'preview', '--host', '127.0.0.1', '--strictPort', '--port', String(port)],
     mern: ['apps/api/server.ts']
   }[spec.stack];
+  if (mongoUri) env.MONGODB_URI = mongoUri;
   const child = spawn(node, args, { cwd, env: { ...env, PORT: String(port) }, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
   const closed = new Promise(resolve => child.once('close', resolve));
   let output = '';
@@ -30,7 +31,7 @@ async function checkStartup(cwd, spec, signal) {
   child.stdout.on('data', append);
   child.stderr.on('data', append);
   const origin = `http://127.0.0.1:${port}`;
-  const request = route => fetch(origin + route, { signal: AbortSignal.timeout(2000), headers: { Connection: 'close' } });
+  const request = route => fetch(origin + route, { signal: AbortSignal.timeout(2000), redirect: 'error', headers: { Connection: 'close' } });
   try {
     let response;
     for (let attempt = 0; attempt < 80; attempt++) {
@@ -69,6 +70,7 @@ async function checkStartup(cwd, spec, signal) {
         throw new Error(`Generated records endpoint did not pass its startup check. ${output}`);
       }
     }
+    if (exercise) await exercise(origin);
     return { evidence: { pagesServed: routes.length, builtJavaScriptServed: true, healthCheck: spec.stack !== 'vite-react',
       validatedRecordRoutes: spec.entities.length } };
   } finally {
@@ -77,4 +79,4 @@ async function checkStartup(cwd, spec, signal) {
   }
 }
 
-module.exports = { checkStartup };
+module.exports = { checkStartup, reservePort };

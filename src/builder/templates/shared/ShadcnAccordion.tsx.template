@@ -1,0 +1,21 @@
+import * as Accordion from '@radix-ui/react-accordion';
+import type { RegistrySectionProps } from './RegistrySections';
+
+// The shadcn/ui Accordion structure with the project's own styles and tokens.
+export function ShadcnAccordion({ section }: RegistrySectionProps) {
+  if (section.type !== 'faq') return null;
+  return <Accordion.Root type="single" collapsible data-slot="accordion">
+    {section.items.map((item, index) =>
+      <Accordion.Item key={index} value={String(index)} data-slot="accordion-item">
+        <Accordion.Header asChild>
+          <h3>
+            <Accordion.Trigger data-slot="accordion-trigger">
+              {item.title}<span className="accordion-indicator" aria-hidden="true">+</span>
+            </Accordion.Trigger>
+          </h3>
+        </Accordion.Header>
+        <Accordion.Content data-slot="accordion-content"><p>{item.body}</p></Accordion.Content>
+      </Accordion.Item>
+    )}
+  </Accordion.Root>;
+}

@@ -18,7 +18,17 @@ function previewNode(node) {
 function previewSection(section, collections) {
   const items = section.items || [];
   let body;
-  if (section.type === 'composition') body = `<div class="composition">${section.nodes.map(previewNode).join('')}</div>`;
+  if (section.component === 'base-ui-tabs') {
+    const tabs = section.nodes.map((node, index) => `<span class="registry-tab"${index === 0 ? ' data-active' : ''}>${escape(node.title || `Panel ${index + 1}`)}</span>`);
+    const first = section.nodes[0];
+    body = `<div class="registry-tab-list">${tabs.join('')}</div><div class="registry-panel">${previewNode(first.kind === 'group' ? { ...first, title: undefined } : first)}</div>`;
+  } else if (section.component === 'daisyui-card') {
+    body = `<ul class="registry-cards">${items.map(item => `<li class="card panel"><h3>${escape(item.title)}</h3><p>${escape(item.body)}</p></li>`).join('')}</ul>`;
+  } else if (section.component === 'daisyui-steps') {
+    body = `<ol class="registry-steps">${items.map(item => `<li class="step"><div><h3>${escape(item.title)}</h3><p>${escape(item.body)}</p></div></li>`).join('')}</ol>`;
+  } else if (section.component === 'shadcn-accordion') {
+    body = items.map(item => `<details data-slot="accordion-item"><summary data-slot="accordion-trigger">${escape(item.title)}<span>+</span></summary><div data-slot="accordion-content"><p>${escape(item.body)}</p></div></details>`).join('');
+  } else if (section.type === 'composition') body = `<div class="composition">${section.nodes.map(previewNode).join('')}</div>`;
   else if (section.type === 'metrics') {
     body = `<div class="metric-grid">${section.collections.map(slug =>
       `<span class="metric"><strong>—</strong><span>${escape(collections.find(entity => entity.slug === slug)?.label)} records</span></span>`).join('')}</div>`;
@@ -54,6 +64,9 @@ function renderDesignPreview(spec, route, stylesheet, nonce) {
     <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'nonce-${nonce}'">
     <title>Project design preview</title>
     <style nonce="${nonce}">${stylesheet}\n${designRules(spec.design)}
+      .registry-steps { list-style: decimal; padding-left: 2rem; border-left: 2px solid var(--line); }
+      details[data-slot="accordion-item"] { background: transparent; padding: 0; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; }
+      details[open] [data-slot="accordion-trigger"] span { transform: rotate(45deg); }
       body { padding: 0; } .preview-note { padding: .65rem 1rem; margin: 0; color: var(--vscode-foreground);
         background: var(--vscode-editor-background); font: 13px var(--vscode-font-family); }
     </style></head><body><p class="preview-note">Design preview · ${escape(route)}

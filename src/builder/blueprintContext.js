@@ -27,6 +27,8 @@ const guidance = {
 };
 
 const external = [
+  { name: 'Base UI', role: 'Use tabs to switch between related groups of actions or records.', url: 'https://base-ui.com/react/components/tabs' },
+  { name: 'daisyUI', role: 'Use cards for offerings and steps for a sequence of tasks.', url: 'https://daisyui.com/components/' },
   { name: 'shadcn/ui', role: 'Review component source and repository-specific installation instructions.', url: 'https://ui.shadcn.com/docs/mcp' },
   { name: 'Radix Primitives', role: 'Inspect accessible interaction patterns for dialogs, menus, and disclosures.', url: 'https://www.radix-ui.com/primitives/docs/overview/introduction' },
   { name: 'shadcn/ui Blocks', role: 'Browse MIT-licensed compositions that can be adapted to the project’s own design tokens.', url: 'https://ui.shadcn.com/blocks' },
@@ -85,7 +87,8 @@ const resources = {
   'codesentinel://builder/harness': { name: 'Builder harness and verification',
     planning: { local: 0, ai: 1, 'ai-repair': 'Up to two requests when the first returned plan needs correction' },
     tools: ['plan_project', 'search_components', 'get_component_context', 'generate_project'],
-    workflow: ['Select a stack and plan', 'Review design and approve', 'Stage files', 'Verify commands and direct routes', 'Publish the project'],
+    workflow: ['Select a stack and plan', 'Check pages, data dependencies and component fit', 'Review design and approve', 'Stage files and check dependency pins', 'Verify contracts, production build and direct routes', 'Optionally test MongoDB across an API restart', 'Save the local project and report'],
+    persistence: 'Choose Build and Test MongoDB in VS Code to run a temporary local mongod. The regular build skips persistence testing.',
     evidence: 'Read docs/build-report.json or the active project build-report resource. Skipped checks are explicit.' },
   'codesentinel://builder/sdlc': { name: 'Builder SDLC and release checks', ...guidance, fieldExamples }
 };

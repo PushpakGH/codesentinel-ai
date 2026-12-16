@@ -18,7 +18,7 @@ const AVAILABLE_REGISTRIES = [
     website: 'https://ui.shadcn.com',
     componentsEndpoint: 'https://ui.shadcn.com/registry/index.json',
     description: 'Official shadcn/ui components - Accessible, customizable, open source',
-    totalComponents: 65,
+    totalComponents: 48,
     categories: ['forms', 'navigation', 'data-display', 'feedback', 'overlay', 'layout'],
     supported: true,
     installation: {
@@ -33,8 +33,8 @@ const AVAILABLE_REGISTRIES = [
     type: 'utility-class',
     cli: 'npm install daisyui',
     website: 'https://daisyui.com',
-    description: 'Tailwind CSS component library - No installation commands needed, just use classes',
-    totalComponents: 65,
+    description: 'CSS components for Tailwind or individual stylesheet imports.',
+    totalComponents: 55,
     categories: ['actions', 'data-display', 'data-input', 'layout', 'navigation', 'feedback', 'mockup'],
     supported: true,
     installation: {
@@ -50,7 +50,7 @@ const AVAILABLE_REGISTRIES = [
     cli: 'npx shadcn@latest add @magicui/',
     website: 'https://magicui.design',
     description: 'Animated React components and effects for landing pages.',
-    totalComponents: 150,
+    totalComponents: 30,
     categories: ['animations', 'effects', 'backgrounds', 'text', 'interactive', 'layout', 'feedback', 'navigation'],
     supported: true,
     installation: {
@@ -65,8 +65,8 @@ const AVAILABLE_REGISTRIES = [
     cli: 'npx shadcn@latest add @aceternity/',
     website: 'https://ui.aceternity.com',
     description: 'Beautiful Tailwind CSS and Framer Motion components for modern landing pages.',
-    totalComponents: 80,
-    categories: ['interactive', 'overlay', 'backgrounds', 'layout', 'navigation', 'hero', 'effects', 'text'],
+    totalComponents: 42,
+    categories: ['interactive', 'overlay', 'backgrounds', 'layout', 'navigation', 'hero', 'effects', 'animations', 'text', 'data-display'],
     supported: true,
     installation: {
       addComponent: 'npx shadcn@latest add @aceternity/'
@@ -80,12 +80,23 @@ const AVAILABLE_REGISTRIES = [
     cli: 'npm install motion',
     website: 'https://motion-primitives.com',
     description: 'Open-source UI kit of Framer Motion primitives.',
-    totalComponents: 50,
+    totalComponents: 10,
     categories: ['layout', 'gestures', 'scroll', 'transitions', 'effects'],
     supported: true,
     installation: {
       npm: 'npm install motion'
     }
+  },
+  {
+    id: 'base-ui',
+    name: 'Base UI',
+    type: 'component-based',
+    website: 'https://base-ui.com/react',
+    description: 'Unstyled accessible React primitives with project-owned styling.',
+    totalComponents: 5,
+    categories: ['navigation', 'overlay', 'forms', 'data-display'],
+    supported: true,
+    installation: { npm: 'npm install @base-ui/react' }
   }
 ];
 
@@ -103,7 +114,7 @@ class UniversalRegistry {
     // Initialize MiniSearch efficiently
     this.searchEngine = new MiniSearch({
       fields: ['name', 'description', 'tags', 'category', 'useCase', 'registry'], 
-      storeFields: ['name', 'registry', 'category', 'description', 'installMethod', 'tags', 'useCase', 'usage'], 
+      storeFields: ['name', 'registry', 'category', 'description', 'url', 'tags', 'useCase', 'usage'],
       searchOptions: {
         boost: { name: 2, tags: 1.5, useCase: 1.2 },
         fuzzy: 0.2
@@ -156,7 +167,8 @@ class UniversalRegistry {
      if (this.searchEngine.documentCount === 0) {
         const documents = [];
         let idCounter = 0;
-        for (const [registryId, data] of Object.entries(this.registryData)) {
+        for (const registryId of registries) {
+            const data = this.registryData[registryId];
             if (data && data.components && Array.isArray(data.components)) {
               data.components.forEach(comp => {
                 documents.push({
@@ -168,6 +180,7 @@ class UniversalRegistry {
                   tags: (comp.tags || []).join(' '),
                   useCase: comp.useCase || '',
                   usage: comp.usage,
+                  url: comp.url,
                 });
               });
             }
@@ -253,7 +266,7 @@ module.exports = {
   UniversalRegistry: registry,
   
   getRegistryData: async (id) => await registry.getRegistryData(id),
-  listRegistryComponents: async (id) => await registry.listRegistryComponents(id),
+  listRegistryComponents: async id => (await registry.getRegistryData(id)).components,
   getRegistryComponentMeta: async (id, name) => await registry.getRegistryComponentMeta(id, name),
   getRegistry: (id) => AVAILABLE_REGISTRIES.find(r => r.id === id),
   getRegistriesByType: (type) => AVAILABLE_REGISTRIES.filter(r => r.type === type),

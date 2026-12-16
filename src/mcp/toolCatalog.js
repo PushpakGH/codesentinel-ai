@@ -6,7 +6,7 @@ const { registryIds } = require('../registry/catalog');
 const definitions = [
   {
     name: 'plan_project',
-    description: 'Preview routes, design, registry components, and backend collections. The optional AI planner makes one request to the configured provider.',
+    description: 'Preview routes, design, registry components, and backend collections. AI uses one request. AI repair can use one additional request for a deficient blueprint.',
     annotations: { readOnlyHint: true, openWorldHint: true },
     inputSchema: {
       type: 'object',
@@ -56,7 +56,7 @@ const definitions = [
       properties: {
         registry: {
           type: 'string',
-          enum: ['codesentinel', 'shadcn', 'magicui', 'aceternity', 'motion-primitives', 'daisyui'],
+          enum: registryIds.filter(id => id !== 'react-aria'),
           description: 'Select the registry supplying these components.',
         },
         components: {
@@ -192,6 +192,7 @@ const definitions = [
           description: 'Search query (e.g. "animated hero section", "minimal button").',
         },
         builder_only: { type: 'boolean', default: false },
+        registry: { type: 'string', enum: registryIds, description: 'Limit results to a specific component library.' },
         slot: { type: 'string', enum: slots },
         style_preference: {
           type: 'string',

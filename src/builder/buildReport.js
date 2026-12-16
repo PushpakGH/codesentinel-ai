@@ -9,8 +9,9 @@ function createBuildReport() {
   let plan;
 
   return {
-    approved(spec, source, planning) {
-      plan = { source, blueprintSha256: createHash('sha256').update(JSON.stringify(spec)).digest('hex'), planning };
+    approved(spec, source, planning, testMongo) {
+      plan = { source, blueprintSha256: createHash('sha256').update(JSON.stringify(spec)).digest('hex'), planning,
+        ...(spec.entities.length ? { testMongo } : {}) };
     },
     async run(check, operation) {
       const time = Date.now();

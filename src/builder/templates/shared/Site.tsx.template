@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { project, type LayoutNode, type Section } from './model';
 import Records, { request } from './Records';
+import { registrySections } from './RegistrySections';
 
 function Metrics({ section }: { section: Extract<Section, { type: 'metrics' }> }) {
   const [counts, setCounts] = useState<Record<string, number>>({});
@@ -61,9 +62,11 @@ function CompositionNode({ node }: { node: LayoutNode }) {
 
 function PageSection({ section }: { section: Section }) {
   if (section.type === 'metrics') return <Metrics section={section} />;
+  const RegistrySection = registrySections[section.component];
   return <section className={`content-section section-${section.type}`} data-component={section.component} data-columns={section.columns}>
     <h2>{section.heading}</h2>
-    {section.type === 'composition' ? <div className="composition">{section.nodes.map((node, index) => <CompositionNode key={index} node={node} />)}</div> :
+    {RegistrySection ? <RegistrySection section={section} renderNode={node => <CompositionNode node={node} />} /> :
+      section.type === 'composition' ? <div className="composition">{section.nodes.map((node, index) => <CompositionNode key={index} node={node} />)}</div> :
       section.type === 'faq' ? <div className="disclosures">{section.items.map((item, index) => <details key={index}>
       <summary>{item.title}</summary><p>{item.body}</p>
     </details>)}</div> : section.type === 'steps' ? <ol className="step-list">{section.items.map((item, index) => <li key={index}>

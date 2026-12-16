@@ -1,4 +1,5 @@
-const { STACKS } = require('./projectSpec');
+const { STACKS, creationOrder } = require('./projectSpec');
+const { blocks } = require('../registry/designBlocks');
 
 function markdown(value) {
   return value.replace(/[\\`*_{}\[\]<>#+.!|]/g, '\\$&');
@@ -14,7 +15,21 @@ function describeBlueprint(spec) {
     if (page.action) lines.push(`  - ${markdown(page.action.label)} links to \`${page.action.route}\``);
   }
   for (const entity of spec.entities) lines.push(`- \`/${entity.slug}\` — ${markdown(entity.label)} management (${entity.view})`);
+  const selected = new Set(spec.pages.flatMap(page => page.sections.map(section => section.component)));
+  const libraries = [...selected].filter(id => blocks[id]?.registry);
+  if (libraries.length) {
+    lines.push('', '## Component sources', '');
+    for (const id of libraries) {
+      const { url, label, dependency } = blocks[id];
+      lines.push(`- [${label}](${url}) uses \`${dependency}\` for \`${id}\`.`);
+    }
+  }
   if (spec.entities.length) {
+    lines.push('', '## First records', '', 'This app is for one local user. Add authentication and server-side authorization before sharing it.', '');
+    for (const [index, entity] of creationOrder(spec.entities).entries()) {
+      const links = entity.fields.filter(field => field.type === 'relation').map(field => '/' + field.collection);
+      lines.push(`${index + 1}. Create a record at \`/${entity.slug}\`${links.length ? ' using records from ' + links.join(', ') : ''}. Reload the page to check the saved values.`);
+    }
     lines.push('', '## Backend and data', '', 'The local API uses MongoDB and validates values before writes. Only active records appear in lists and counts. Archiving preserves identities used by existing relationships.', '');
     for (const entity of spec.entities) {
       lines.push(`### ${markdown(entity.label)}`, '', `CRUD endpoint: \`/api/${entity.slug}\``, '');
@@ -26,7 +41,8 @@ function describeBlueprint(spec) {
     }
   }
   lines.push('', '## Acceptance checks', '', '- Every planned page has a route.', '- The app passes typechecking, contract tests, build, and server startup.');
-  if (spec.entities.length) lines.push('- Create, edit, and archive a record. Reload the browser to verify persistence.', '- Exercise related records and verify live dashboard counts with MongoDB running.');
+  if (spec.entities.length) lines.push('- Reject invalid writes, edit each collection, restart the API, then check the saved values and relationships.',
+    '- Archive test records and verify that they disappear from active counts. Check the MongoDB persistence result in the build report.');
   return lines.join('\n') + '\n';
 }
 

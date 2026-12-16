@@ -56,6 +56,39 @@ test('MCP can search only components that render in Project Builder', async () =
   expect(catalog.palettes.cobalt.label).toBe('Cobalt');
 });
 
+test('MCP resolves upstream names to their build-ready blueprint IDs', async () => {
+  const events = new EventEmitter();
+  const search = await handleToolCall('search_components',
+    { query: 'tabs', registry: 'base-ui', slot: 'composition', builder_only: true }, events);
+  expect(search.top_matches).toEqual([expect.objectContaining({
+    name: 'base-ui-tabs', blueprintId: 'base-ui-tabs', registry: 'base-ui', upstreamName: 'tabs',
+    dependency: '@base-ui/react', installation: 'project-builder'
+  })]);
+  const context = await handleToolCall('get_component_context',
+    { registry: 'shadcn', components: ['accordion', 'shadcn-accordion'] }, events);
+  expect(context.unknown).toEqual([]);
+  expect(context.components).toHaveLength(2);
+  expect(context.components.every(item => item.name === 'shadcn-accordion' && item.installation === 'project-builder')).toBe(true);
+  const discovery = await handleToolCall('discover_components', { registry: 'base-ui' }, events);
+  expect(discovery.components).toEqual(expect.arrayContaining([
+    expect.objectContaining({ name: 'base-ui-tabs', installation: 'project-builder' }),
+    expect.objectContaining({ name: 'combobox', installation: 'review-upstream' })
+  ]));
+});
+
+test('all snapshot counts, categories and upstream aliases match the catalog', async () => {
+  const { AVAILABLE_REGISTRIES, listRegistryComponents } = require('../src/registry/registryIndex');
+  const { listComponents } = require('../src/registry/catalog');
+  for (const registry of AVAILABLE_REGISTRIES) {
+    const snapshot = await listRegistryComponents(registry.id);
+    expect(snapshot).toHaveLength(registry.totalComponents);
+    expect(new Set(snapshot.map(item => item.category))).toEqual(new Set(registry.categories));
+    const catalog = await listComponents(registry.id);
+    expect(catalog.totalComponents).toBe(snapshot.length);
+    expect(new Set(catalog.components.map(item => item.upstreamName || item.name))).toEqual(new Set(snapshot.map(item => item.name)));
+  }
+});
+
 test('MCP wire protocol returns structured results, progress and prompt messages', async () => {
   const server = new MCPServer({});
   const client = new Client({ name: 'fixture', version: '1.0.0' });

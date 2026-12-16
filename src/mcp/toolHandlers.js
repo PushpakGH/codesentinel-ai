@@ -68,8 +68,9 @@ async function handleInstallComponents(params, progress, signal) {
     const { componentContext } = require('../registry/catalog');
     const details = await componentContext(registry, components);
     return { status: 'manual', success: false, registry, installed: [], available: details.components.map(item => item.name),
+      projectBuilderComponents: details.components.filter(item => item.installation === 'project-builder').map(item => item.name),
       unknown: details.unknown, documentation: upstream.website,
-      message: 'Review the upstream registry and its project-specific installation instructions. Automatic installation is available for bundled CodeSentinel components.' };
+      message: 'Project Builder includes compatible components selected in its blueprint. For an existing project, use the upstream installation instructions.' };
   }
   const { installBundled } = require('../registry/bundledComponents');
   const result = await installBundled(projectPath, components, async (directory, names) =>
@@ -167,7 +168,7 @@ async function handleGenerateTests(params, progress, signal) {
  * Semantic search for components driven by UniversalRegistry
  */
 async function handleSearchComponents(params) {
-  const { query, style_preference = 'neutral', builder_only = false, slot } = params || {};
+  const { query, style_preference = 'neutral', builder_only = false, slot, registry } = params || {};
 
   if (typeof query !== 'string' || !query.trim() || query.length > 200) {
     throw new Error('Provide a component search of up to 200 characters.');
@@ -176,20 +177,21 @@ async function handleSearchComponents(params) {
   logger.info(`Searching components: "${query}" (style: ${style_preference})`);
 
   try {
-    const { UniversalRegistry } = require('../registry/registryIndex');
+    const { UniversalRegistry, getRegistry } = require('../registry/registryIndex');
     
     const { searchDesignBlocks, searchDesignReferences, slots } = require('../registry/designBlocks');
     if (slot !== undefined && !slots.includes(slot)) throw new Error('Choose a valid builder component slot.');
-    const builderMatches = searchDesignBlocks(query, { style: style_preference, slot });
+    const builderMatches = searchDesignBlocks(query, { style: style_preference, slot, registry });
     const external = builder_only || slot ? [] : await UniversalRegistry.findBestMatch(query, style_preference);
     const references = builder_only || slot ? [] : searchDesignReferences(query, style_preference);
     const { listBundled } = require('../registry/bundledComponents');
     const term = query.toLowerCase().trim();
-    const bundled = builder_only || slot ? [] :
+    const bundled = builder_only || slot || (registry && registry !== 'codesentinel') ? [] :
       listBundled().components.filter(item => item.name === term).map(item => ({ ...item, registry: 'codesentinel', score: 1 }));
     const matches = new Map();
     for (const item of [...bundled, ...builderMatches, ...references, ...external]) {
-      const id = `${item.registry}/${item.name}`;
+      if (registry && item.registry !== registry) continue;
+      const id = `${item.registry}/${item.upstreamName || item.name}`;
       if (!matches.has(id)) matches.set(id, item);
     }
     const results = [...matches.values()];
@@ -202,8 +204,9 @@ async function handleSearchComponents(params) {
       description: r.description,
       tags: r.tags,
       useCase: r.useCase,
-      ...(r.slot ? { slot: r.slot, columns: r.columns } : {}),
-      ...(r.url ? { url: r.url } : {}),
+      ...(r.slot ? { slot: r.slot, columns: r.columns, blueprintId: r.name } : {}),
+      ...(r.upstreamName ? { upstreamName: r.upstreamName, dependency: r.dependency } : {}),
+      ...(r.url || getRegistry(r.registry)?.website ? { url: r.url || getRegistry(r.registry).website } : {}),
       ...(r.license ? { license: r.license } : {}),
       installation: r.installation || 'review-upstream'
     }));

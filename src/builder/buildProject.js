@@ -4,6 +4,7 @@ const { planProject, restoreSpec, validateSpec, SPEC_VERSION } = require('./proj
 const { writeTemplate } = require('./templateFiles');
 const { verifyProject } = require('./runNpm');
 const { checkStartup } = require('./checkStartup');
+const { checkPersistence } = require('./checkPersistence');
 const { createBuildReport, reportPath } = require('./buildReport');
 
 const active = new Set();
@@ -26,7 +27,8 @@ async function requireNewFolder(destination) {
   throw new Error('Choose a new project folder. The selected path already exists.');
 }
 
-async function buildProject(request, { signal, onProgress = () => {}, approve, propose, saveCheckpoint = async () => {}, verify = verifyProject, startup = checkStartup } = {}) {
+async function buildProject(request, { signal, onProgress = () => {}, approve, propose, saveCheckpoint = async () => {},
+  verify = verifyProject, startup = checkStartup, persistence = checkPersistence } = {}) {
   const report = createBuildReport();
   let stage;
   let relocated;
@@ -53,15 +55,17 @@ async function buildProject(request, { signal, onProgress = () => {}, approve, p
     if (!approval) return { status: 'cancelled', success: false, report: report.snapshot('cancelled') };
     if (typeof approval === 'object') {
       if (approval.spec?.stack !== plan.spec.stack) throw new Error('Select a different stack at the start of a new build.');
-      plan = { ...plan, spec: validateSpec(approval.spec, plan.spec, plan.spec.stack), source: 'edited' };
+      const source = approval.spec === plan.spec ? plan.source : 'edited';
+      plan = { ...plan, spec: validateSpec(approval.spec, plan.spec, plan.spec.stack), source };
     }
-    report.approved(plan.spec, plan.source, plan.planning);
+    const testMongo = Boolean(plan.spec.entities.length && request.install !== false && approval.testMongo === true);
+    report.approved(plan.spec, plan.source, plan.planning, testMongo);
     checkpoint = { spec: plan.spec, projectPath: destination, templateVersion: SPEC_VERSION };
     await save('in-progress');
     signal?.throwIfAborted();
     onProgress('Staging project files', 5);
     stage = await fs.mkdtemp(path.join(path.dirname(destination), '.codesentinel-stage-'));
-    const files = await report.run('scaffold', () => writeTemplate(stage, plan.spec, destination));
+    const { files } = await report.run('scaffold', () => writeTemplate(stage, plan.spec, destination));
     await persistProgress();
     const verified = request.install !== false;
     if (verified) {
@@ -81,7 +85,14 @@ async function buildProject(request, { signal, onProgress = () => {}, approve, p
         report.skipped(check, 'Install and verification were disabled.');
       }
     }
-    if (plan.spec.entities.length) report.skipped('MongoDB persistence', 'Build verification leaves the database untouched.');
+    if (plan.spec.entities.length) {
+      if (testMongo) {
+        onProgress('Testing records across an API restart with isolated MongoDB', 0);
+        await report.run('MongoDB persistence', () => persistence(stage, plan.spec, signal));
+      } else {
+        report.skipped('MongoDB persistence', verified ? 'Isolated MongoDB testing was not selected.' : 'Install and verification were disabled.');
+      }
+    }
     signal?.throwIfAborted();
     const status = verified ? 'verified' : 'prepared';
     const evidence = report.snapshot(status);
@@ -98,7 +109,7 @@ async function buildProject(request, { signal, onProgress = () => {}, approve, p
       database: plan.spec.entities.length ? 'mongodb' : null, planSource: plan.source, notice: plan.notice,
       report: evidence, reportPath,
       validation: { success: verified, checks: evidence.checks.filter(step => step.status === 'passed' &&
-        ['npm ci', 'typecheck', 'test:contract', 'build', 'server startup'].includes(step.check)).map(step => step.check) },
+        ['npm ci', 'typecheck', 'test:contract', 'build', 'server startup', 'MongoDB persistence'].includes(step.check)).map(step => step.check) },
       nextSteps: [...(verified ? [] : ['npm ci --ignore-scripts']), ...(plan.spec.entities.length ? ['Start MongoDB or set MONGODB_URI in .env'] : []), 'npm run dev'] };
   } catch (error) {
     const status = signal?.aborted ? 'cancelled' : 'failed';

@@ -5,9 +5,10 @@ const { searchDesignBlocks, searchDesignReferences } = require('./designBlocks')
 const registryIds = ['codesentinel', ...AVAILABLE_REGISTRIES.filter(item => item.supported).map(item => item.id), 'react-aria'];
 
 async function listComponents(registry, category) {
+  const buildReady = searchDesignBlocks('', { registry, limit: 100 });
   let items;
   if (registry === 'codesentinel') {
-    items = [...listBundled().components, ...searchDesignBlocks('', { limit: 100 })]
+    items = [...listBundled().components, ...buildReady]
       .map(entry => ({ ...entry, category: entry.category || entry.slot,
         source: entry.slot ? 'codesentinel://builder/component-catalog' : `components/codesentinel/${entry.name}.tsx` }));
   } else if (registry === 'react-aria') {
@@ -17,10 +18,13 @@ async function listComponents(registry, category) {
     const upstream = getRegistry(registry);
     if (!upstream) throw new Error('Unknown component registry.');
     const { components } = await getRegistryData(registry);
-    items = components.map(({ name, category, description, classes }) => ({
-      name, category, description, url: upstream.website, installation: 'review-upstream',
-      kind: classes ? 'class-based' : 'component-based'
+    const renderers = new Map(buildReady.map(item => [item.upstreamName, item]));
+    items = components.map(({ name, category, description, classes, tags, url }) => ({
+      name, category, description, tags, url: url || upstream.website, installation: 'review-upstream',
+      kind: classes ? 'class-based' : 'component-based', ...renderers.get(name)
     }));
+    const listed = new Set(items.map(item => item.name));
+    items.push(...buildReady.filter(item => !listed.has(item.name)).map(item => ({ ...item, category: item.slot })));
   }
   const filtered = category ? items.filter(item => item.category === category) : items;
   return { registry, totalComponents: filtered.length, categories: [...new Set(items.map(item => item.category))].filter(Boolean), components: filtered };
@@ -32,7 +36,9 @@ async function listAllComponents(category) {
 
 async function componentContext(registry, names) {
   const { components } = await listComponents(registry);
-  const matches = new Map(components.map(component => [component.name, component]));
+  const matches = new Map(components.flatMap(component => component.upstreamName
+    ? [[component.name, component], [component.upstreamName, component]]
+    : [[component.name, component]]));
   return { registry, components: names.flatMap(name => matches.has(name) ? [matches.get(name)] : []),
     unknown: names.filter(name => !matches.has(name)) };
 }

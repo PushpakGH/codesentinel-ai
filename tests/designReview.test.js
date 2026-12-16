@@ -29,6 +29,26 @@ test('approves the edited component and theme, leaving the original blueprint in
   expect(panel.dispose).toHaveBeenCalledTimes(1);
 });
 
+test('switches a grid to Base UI Tabs before approving a full-stack test', async () => {
+  const { spec } = await planProject({ title: 'Knowledge', prompt: 'MERN clients and projects with tabs' });
+  const section = spec.pages[0].sections.find(item => item.type === 'composition');
+  section.component = 'canvas-grid';
+  section.columns = 3;
+  const panel = { webview: {}, onDidDispose: () => ({ dispose() {} }), dispose() {} };
+  window.createWebviewPanel.mockReturnValueOnce(panel);
+  for (const id of ['palette', 'midnight', 'Quick access', 'base-ui-tabs', 'testMongo']) {
+    window.showQuickPick.mockImplementationOnce(async items => items.find(item => item.id === id || item.label === id));
+  }
+  const selected = await editDesign(spec, { signal: new AbortController().signal, canRevise: false, mongo: true });
+  expect(selected.testMongo).toBe(true);
+  expect(selected.spec.design.palette).toBe('midnight');
+  const approved = selected.spec.pages[0].sections.find(item => item.type === 'composition');
+  expect(approved.component).toBe('base-ui-tabs');
+  expect(approved.columns).toBeUndefined();
+  expect(section.component).toBe('canvas-grid');
+  expect(panel.webview.html).toContain('class="registry-tab-list"');
+});
+
 test('AI design revision can change components and colors while keeping pages and records fixed', async () => {
   const spec = await getPlan();
   const proposal = jest.fn(async input => {

@@ -115,6 +115,19 @@ Review Design previews the approved palette, typography, spacing, navigation, an
 
 Planning now has a bounded repair mode. Local planning uses zero requests, normal AI planning uses one, and repair mode can use one extra when the first response fails validation or omits requested design. The correction includes a validator message and a validated draft when available. A provider outage ends the attempt without a retry. File changes begin after approval. Project History stores the approved plan and check evidence so retries reuse the last approved blueprint.
 
-Generated projects carry a machine-readable report with the plan fingerprint, request count, individual gate outcomes, and startup evidence. Production startup checks direct routes and a built JavaScript asset across all supported stacks. MongoDB persistence is marked as skipped in the report because the builder leaves the configured database untouched. The dedicated browser smoke suite checks database-backed behavior independently.
+Generated projects carry a machine-readable report with the plan fingerprint, request count, selected library files and package pins, individual check outcomes, and startup evidence. Production startup checks direct routes and a built JavaScript asset across all supported stacks. The dedicated browser smoke suite checks database-backed behavior independently.
+
+## Full-stack delivery checks
+
+| Phase | What the builder checks | Evidence or decision |
+| --- | --- | --- |
+| Scope and architecture | Stack, supported operations, requested paths, field constraints and acyclic relationships | Review the pages, collection dependencies and first-record order in the blueprint. AI repair can flag omitted paths and explicit component IDs. |
+| Design | Compatible library components, section shape and contrast | Review the palette, navigation and components before staging. See the [registry guide](../../src/registry/README.md) for buildable library adapters. |
+| Implementation | Generated web and API routes, shared types, OpenAPI, package pins and install | The scaffold report records selected library packages, versions, URLs and files. |
+| Verification | Typecheck, contract tests, production build, direct routes, JavaScript and API errors | Disabled installation produces a prepared project with skipped checks. A failed required check blocks handoff. |
+| Persistence | Choose **Build and Test MongoDB** with local `mongod` on PATH. The builder creates linked records in dependency order, updates them, restarts the API, reads the values, archives the records and verifies counts. | A temporary loopback database isolates the test from application data. **Build Project** skips this check. |
+| Handoff | Move verified files into a new local folder and retain the approved plan for retry | Read `docs/build-report.json`, `docs/blueprint.md` and the generated README. An API restart test covers saved data, not browser usability or database disaster recovery. |
+
+The single-user starter has no identity or authorization layer. Keep it local. Production deployment, migrations, backups, monitoring and rollback require separate implementation and verification. The browser suite runs during extension development, outside the standard generated-project build.
 
 The MCP client and the internal dispatcher use the same input schemas. Clients can search and fetch details selectively, receive structured results and progress, and cancel model or build work. Registry inspection reads the checked-in catalog. Legacy model-driven installation and generation code is excluded from the VSIX. [OpenAI harness engineering](https://openai.com/index/harness-engineering/) · [Anthropic harness design](https://www.anthropic.com/research/harness-design-long-running-apps) · [MCP tool specification](https://modelcontextprotocol.io/specification/latest/server/tools)

@@ -1,0 +1,41 @@
+{
+  "id": "base-ui",
+  "name": "Base UI",
+  "components": [
+    {
+      "name": "tabs",
+      "category": "navigation",
+      "description": "Switch among related panels with a keyboard-operable tab list.",
+      "tags": ["tabs", "workspace", "navigation", "panel"],
+      "url": "https://base-ui.com/react/components/tabs"
+    },
+    {
+      "name": "accordion",
+      "category": "data-display",
+      "description": "Expand or collapse related content panels.",
+      "tags": ["accordion", "faq", "disclosure"],
+      "url": "https://base-ui.com/react/components/accordion"
+    },
+    {
+      "name": "alert-dialog",
+      "category": "overlay",
+      "description": "Ask for confirmation before a consequential action.",
+      "tags": ["confirmation", "dialog", "archive"],
+      "url": "https://base-ui.com/react/components/alert-dialog"
+    },
+    {
+      "name": "combobox",
+      "category": "forms",
+      "description": "Search and choose a value in a list of suggestions.",
+      "tags": ["search", "combobox", "select", "relations"],
+      "url": "https://base-ui.com/react/components/combobox"
+    },
+    {
+      "name": "popover",
+      "category": "overlay",
+      "description": "Open contextual controls near their trigger.",
+      "tags": ["popover", "overlay", "preferences"],
+      "url": "https://base-ui.com/react/components/popover"
+    }
+  ]
+}

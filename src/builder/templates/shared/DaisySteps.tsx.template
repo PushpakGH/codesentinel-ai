@@ -1,0 +1,13 @@
+import 'daisyui/components/steps.css';
+import type { RegistrySectionProps } from './RegistrySections';
+
+export function DaisySteps({ section }: RegistrySectionProps) {
+  if (section.type !== 'steps') return null;
+  return <ol className="steps steps-vertical registry-steps">
+    {section.items.map((item, index) =>
+      <li className="step" key={index}>
+        <div><h3>{item.title}</h3><p>{item.body}</p></div>
+      </li>
+    )}
+  </ol>;
+}

@@ -4,9 +4,26 @@ const { createHash } = require('node:crypto');
 const { STACKS } = require('./projectSpec');
 const { describeBlueprint, describeApi } = require('./blueprintArtifacts');
 const { designRules } = require('./designPlan');
+const { blocks } = require('../registry/designBlocks');
 
 const templates = path.join(__dirname, 'templates');
 const workspaceManifests = ['apps/web/package.json', 'apps/api/package.json', 'packages/contracts/package.json'];
+
+function writeRegistryIndex(components) {
+  const lines = [
+    'import type { ComponentType, ReactNode } from "react";',
+    'import type { LayoutNode, Section } from "./model";',
+    ...components.map(([, block]) => `import { ${block.entry} } from "./${block.entry}";`),
+    '',
+    'export type RegistrySectionProps = { section: Section; renderNode: (node: LayoutNode) => ReactNode };',
+    '',
+    'export const registrySections: Readonly<Record<string, ComponentType<RegistrySectionProps> | undefined>> = {',
+    ...components.map(([id, block]) => `  ${JSON.stringify(id)}: ${block.entry},`),
+    '};',
+    ''
+  ];
+  return lines.join('\n');
+}
 
 async function writeTemplate(destination, spec, projectPath) {
   const flavor = { nextjs: 'next', 'vite-react': 'vite', mern: 'mern' }[spec.stack];
@@ -21,6 +38,9 @@ async function writeTemplate(destination, spec, projectPath) {
     [`${web}src/Records.tsx`]: 'shared/Records.tsx.template',
     [model]: 'shared/model.ts.template'
   };
+  const selected = new Set(spec.pages.flatMap(page => page.sections.map(section => section.component)));
+  const registryComponents = Object.entries(blocks).filter(([id, block]) => block.entry && selected.has(id));
+  for (const [, block] of registryComponents) files[`${web}src/${block.entry}.tsx`] = `shared/${block.entry}.tsx.template`;
   if (flavor === 'next') {
     Object.assign(files, {
       'app/layout.tsx': 'next/layout.tsx.template',
@@ -45,9 +65,31 @@ async function writeTemplate(destination, spec, projectPath) {
     for (const manifest of workspaceManifests) files[manifest] = `mern/${manifest}`;
   }
 
+  const manifestPath = `${web}package.json`;
+  const manifest = JSON.parse(await fs.readFile(path.join(templates, files[manifestPath]), 'utf8'));
+  const lock = JSON.parse(await fs.readFile(path.join(templates, files['package-lock.json']), 'utf8'));
+  const locked = lock.packages[web ? 'apps/web' : ''];
+  const selectedPackages = new Set(registryComponents.map(([, block]) => block.dependency));
+  for (const { dependency } of Object.values(blocks)) {
+    if (!dependency || selectedPackages.has(dependency)) continue;
+    delete manifest.dependencies[dependency];
+    delete locked.dependencies[dependency];
+  }
+  const components = registryComponents.map(([id, { registry, upstreamName, entry, dependency, url }]) => {
+    const version = manifest.dependencies[dependency];
+    if (!version || version !== locked.dependencies[dependency] || version !== lock.packages[`node_modules/${dependency}`]?.version) {
+      throw new Error(`Missing or mismatched package pin for ${id}.`);
+    }
+    return { id, registry, upstreamName, file: `${web}src/${entry}.tsx`, dependency, version, url };
+  });
+  delete files[manifestPath];
+  delete files['package-lock.json'];
   const databaseName = `codesentinel_${createHash('sha256').update(projectPath).digest('hex').slice(0, 14)}`;
   const outputs = {
+    [manifestPath]: JSON.stringify(manifest, null, 2) + '\n',
+    'package-lock.json': JSON.stringify(lock, null, 2) + '\n',
     [`${web}src/site.css`]: (await fs.readFile(path.join(templates, 'shared/site.css.template'), 'utf8')) + '\n' + designRules(spec.design),
+    [`${web}src/RegistrySections.ts`]: writeRegistryIndex(registryComponents),
     [`${modelDir}/project.json`]: JSON.stringify({ ...spec, databaseName }, null, 2) + '\n',
     'docs/blueprint.md': describeBlueprint(spec),
     'scripts/contract.test.mjs': (await fs.readFile(path.join(templates, 'shared/contract-test.mjs.template'), 'utf8')).replace('__MODEL_PATH__', `../${model}`),
@@ -69,7 +111,7 @@ async function writeTemplate(destination, spec, projectPath) {
     else await fs.writeFile(output, outputs[name], 'utf8');
     paths.push(name);
   }
-  return paths;
+  return { files: paths, evidence: { components } };
 }
 
 function readme(spec) {

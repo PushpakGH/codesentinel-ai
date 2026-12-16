@@ -16,8 +16,8 @@ button, input, select { font: inherit; }
 .site { min-height: 100vh; background: var(--canvas, #f4f6f1); color: var(--ink, #192d31); font-family: var(--body-font, system-ui), sans-serif; }
 a { color: var(--accent); }
 :focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; }
-.skip { position: fixed; inset: 1rem auto auto 1rem; z-index: 1; background: var(--panel); padding: .75rem; transform: translateY(-200%); }
-.skip:focus { transform: none; }
+.skip { position: fixed; inset: 1rem auto auto 1rem; z-index: 1; background: var(--panel); padding: .75rem; }
+.skip:not(:focus) { clip-path: inset(50%); pointer-events: none; }
 .shell { width: min(var(--shell-width, 74rem), 100% - max(1.5rem, var(--gutter, 2rem) * 2)); margin-inline: auto; min-width: 0; }
 .site-header { background: var(--panel); border-bottom: 1px solid var(--line); }
 .header-inner { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .5rem 1.5rem; padding-block: .85rem; align-items: center; }
@@ -126,6 +126,24 @@ summary { cursor: pointer; font-weight: 650; }
     [data-component="metric-strip"], [data-component="milestone-grid"], [data-component="canvas-grid"])[data-columns] >
   :is(.feature-grid, .metric-grid, .step-list, .composition),
 .node-group[data-columns] { grid-template-columns: repeat(var(--columns), minmax(0, 1fr)); }
+.registry-cards, .registry-steps { list-style: none; padding: 0; margin: 0; }
+.registry-cards { display: grid; grid-template-columns: repeat(var(--columns, auto-fit), minmax(min(100%, 14rem), 1fr)); gap: var(--tile-gap); --radius-box: var(--radius); --color-base-200: var(--line); --border: 1px; }
+[data-columns] > .registry-cards { grid-template-columns: repeat(var(--columns), minmax(0, 1fr)); }
+.registry-cards .card { background: var(--panel); min-width: 0; }
+.registry-cards .card-body { --card-fs: 1rem; --card-p: clamp(1rem, 2vw, 1.5rem); }
+.registry-cards .card-title, .registry-cards p, .registry-steps :is(h3, p) { margin: 0; }
+.registry-steps { width: 100%; --color-base-300: color-mix(in srgb, var(--accent) 16%, var(--panel)); --color-base-content: var(--ink); }
+.registry-steps .step { text-align: start; }
+.registry-steps .step > div { padding-block: .65rem; min-width: 0; }
+.registry-tab-list { display: flex; flex-wrap: wrap; gap: .35rem; border-block-end: 1px solid var(--line); }
+.registry-tab { display: inline-block; padding: .55rem .75rem; background: transparent; color: var(--muted); border-radius: min(var(--radius), .45rem); font-weight: 650; overflow-wrap: anywhere; }
+.registry-tab[data-active], .registry-tab:hover { color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, var(--panel)); }
+.registry-panel { padding-block: 1rem; }
+[data-slot="accordion-item"] { border-block-end: 1px solid var(--line); }
+[data-slot="accordion-trigger"] { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; width: 100%; padding: .8rem .45rem; background: transparent; color: var(--ink); text-align: start; font-weight: 650; }
+[data-slot="accordion-trigger"]:hover, [data-slot="accordion-trigger"][data-state="open"] { color: var(--accent); }
+[data-slot="accordion-content"] > p { margin: 0; padding: .65rem .45rem 1rem; }
+[data-slot="accordion-trigger"][data-state="open"] .accordion-indicator { transform: rotate(45deg); }
 @media (min-width: 940px) {
   .site[data-nav="rail"] { display: grid; grid-template-columns: minmax(12rem, 17rem) minmax(0, 1fr); align-items: start; }
   .site[data-nav="rail"] .site-header { position: sticky; inset-block-start: 0; height: 100vh; border-block-end: 0; border-inline-end: 1px solid var(--line); overflow: auto; }
@@ -141,7 +159,7 @@ summary { cursor: pointer; font-weight: 650; }
   th, td { padding-inline: .25rem; }
   td .actions button { padding-inline: .55rem; }
   [data-component="split-canvas"], [data-component="disclosure-index"], [data-component="feature-ledger"] li,
-  [data-component="bento"] .feature-grid, .composition, .node-group[data-columns],
+  [data-component="bento"] .feature-grid, .composition, .node-group[data-columns], [data-columns] > .registry-cards,
   .content-section[data-columns] > :is(.feature-grid, .metric-grid, .step-list, .composition) { grid-template-columns: minmax(0, 1fr); }
   [data-component="bento"] li:first-child, [data-component="bento"]:not([data-columns]) li:first-child:nth-last-child(3) { grid-column: auto; grid-row: auto; }
   .hero-canvas { aspect-ratio: 16 / 9; }

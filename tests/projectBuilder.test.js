@@ -152,6 +152,68 @@ test('rejects an unavailable capability and includes the reason', async () => {
   await expect(planProject({ prompt: 'MERN inventory with payments', title: 'fixture' })).rejects.toThrow('separate implementation');
 });
 
+test('checks route and explicit registry requirements before accepting a model plan', async () => {
+  const propose = jest.fn(async input => {
+    const { example, requestedRoutes, correction } = JSON.parse(input);
+    expect(requestedRoutes).toEqual(['/visit']);
+    if (correction) {
+      expect(correction).toContain('/visit');
+      expect(correction).toContain('shadcn-accordion');
+    } else {
+      example.pages.pop();
+      example.pages[0].sections = [];
+    }
+    return JSON.stringify(example);
+  });
+  const plan = await planProject({ prompt: 'React Vite visitor site with /visit and FAQ using shadcn-accordion',
+    title: 'Visitor guide', planner: 'ai-repair', propose });
+  expect(plan.planning).toEqual({ outcome: 'repaired', requests: 2 });
+  expect(plan.spec.pages[1].sections[0].component).toBe('shadcn-accordion');
+});
+
+test('the approved library choice controls emitted modules, package pins and evidence', async () => {
+  const projectPath = path.join(root, 'workspace');
+  const result = await buildProject({ projectPath, prompt: 'MERN clients and projects with tabs and a FAQ', install: false }, {
+    approve: async ({ spec }) => {
+      const draft = structuredClone(spec);
+      const tabs = draft.pages[0].sections.find(section => section.type === 'composition');
+      expect(tabs.component).toBe('base-ui-tabs');
+      tabs.component = 'canvas-stack';
+      draft.entities.reverse();
+      return { spec: draft };
+    }
+  });
+  expect(result.status).toBe('prepared');
+  const read = file => fs.readFile(path.join(projectPath, file), 'utf8');
+  const { dependencies } = JSON.parse(await read('apps/web/package.json'));
+  expect(dependencies['@base-ui/react']).toBeUndefined();
+  expect(dependencies['@radix-ui/react-accordion']).toBe('1.3.4');
+  expect(JSON.parse(await read('package-lock.json')).packages['apps/web'].dependencies).toEqual(dependencies);
+  expect(result.generatedFiles).not.toContain('apps/web/src/BaseTabs.tsx');
+  expect(await read('apps/web/src/RegistrySections.ts')).toContain('ShadcnAccordion');
+  const evidence = result.report.checks.find(check => check.check === 'scaffold').evidence;
+  expect(evidence.components).toContainEqual(expect.objectContaining({ id: 'shadcn-accordion', version: '1.3.4',
+    dependency: '@radix-ui/react-accordion', file: 'apps/web/src/ShadcnAccordion.tsx' }));
+  const blueprint = await read('docs/blueprint.md');
+  expect(blueprint).toContain('1. Create a record at `/clients`');
+  expect(blueprint).toContain('2. Create a record at `/projects` using records from /clients');
+});
+
+test('only the approval can select isolated persistence and a failed check blocks handoff', async () => {
+  const projectPath = path.join(root, 'db');
+  const persistence = jest.fn(async () => { throw new Error('Data changed after restart'); });
+  const options = { verify: async () => {}, startup: async () => {}, persistence };
+  const result = await buildProject({ projectPath, prompt: 'MERN inventory' }, {
+    ...options, approve: async ({ spec }) => ({ spec, testMongo: true })
+  });
+  expect(result.status).toBe('failed');
+  expect(result.report.checks.at(-1)).toMatchObject({ check: 'MongoDB persistence', status: 'failed' });
+  expect(await fs.readdir(root)).toEqual([]);
+  const skipped = await buildProject({ projectPath, prompt: 'MERN inventory', testMongo: true }, { ...options, approve: async () => true });
+  expect(skipped.report.checks.at(-1)).toMatchObject({ check: 'MongoDB persistence', status: 'skipped' });
+  expect(persistence).toHaveBeenCalledTimes(1);
+});
+
 test('builds a related client and project blueprint with a table, selection field, and live metric', async () => {
   const { spec } = await planProject({ prompt: 'MERN studio with clients and projects', title: 'Fixture' });
   expect(spec).toMatchObject({ version: 2, layout: 'workspace', entities: [{ slug: 'clients' }, { slug: 'projects', view: 'table', fields: [

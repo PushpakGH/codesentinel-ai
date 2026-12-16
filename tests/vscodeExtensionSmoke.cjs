@@ -15,8 +15,11 @@ async function run() {
   assert.ok(commands.includes('codeSentinel.reviewStaged'));
   const result = await global.mcpServer?.callTool('discover_components', { registry: 'codesentinel' });
   assert.ok(result?.components.some(component => component.name === 'canvas-grid' && component.installation === 'project-builder'));
-  const preview = await global.mcpServer.callTool('plan_project', { prompt: 'Build a MERN studio for clients and projects' });
+  const preview = await global.mcpServer.callTool('plan_project', { prompt: 'Build a MERN studio for clients and projects with Base UI tabs, daisyUI Steps and FAQ using shadcn-accordion' });
   assert.deepEqual(preview.spec.entities.map(entity => entity.slug), ['clients', 'projects']);
+  const tabs = await global.mcpServer.callTool('search_components', { query: 'tabs', registry: 'base-ui', builder_only: true });
+  assert.equal(tabs.top_matches[0].blueprintId, 'base-ui-tabs');
+  assert.ok(preview.spec.pages[0].sections.some(section => section.component === 'base-ui-tabs'));
   const context = await global.mcpServer.readResource('codesentinel://builder/sdlc');
   assert.equal(JSON.parse(context.contents[0].text).version, 2);
   const catalog = await global.mcpServer.readResource('codesentinel://builder/component-catalog');
@@ -45,6 +48,17 @@ async function run() {
     assert.equal(evidence.status, 'prepared');
     assert.equal(evidence.plan.planning.requests, 0);
     assert.ok(evidence.checks.some(check => check.check === 'MongoDB persistence' && check.status === 'skipped'));
+    const components = evidence.checks.find(check => check.check === 'scaffold').evidence.components;
+    assert.deepEqual(components.map(item => item.id).sort(), ['base-ui-tabs', 'daisyui-steps', 'shadcn-accordion']);
+    for (const component of components) await fs.access(path.join(projectPath, component.file));
+    if (process.env.CODESENTINEL_VERIFY_MONGO === '1') {
+      const checked = await buildProject({ savedSpec: preview.spec, projectPath: path.join(root, 'checked-studio') },
+        { approve: async ({ spec }) => ({ spec, testMongo: true }) });
+      assert.equal(checked.status, 'verified', checked.error);
+      const proof = checked.report.checks.find(check => check.check === 'MongoDB persistence');
+      assert.equal(proof.status, 'passed');
+      assert.deepEqual(proof.evidence.collections, ['clients', 'projects']);
+    }
 
     const reviewed = await global.mcpServer.callTool('review_code', { code: 'const count = ;', language: 'javascript', mode: 'local' });
     assert.equal(reviewed.status, 'complete');
