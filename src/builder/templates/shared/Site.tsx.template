@@ -1,6 +1,7 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
+import { Account } from './Account';
 import { project, type LayoutNode, type Section } from './model';
 import Records, { request } from './Records';
 import { registrySections } from './RegistrySections';
@@ -78,6 +79,12 @@ function PageSection({ section }: { section: Section }) {
 }
 
 export default function Site({ route }: { route: string }) {
+  return <Account route={route}>
+    {(username, exit) => <Workspace route={route} username={username} exit={exit} />}
+  </Account>;
+}
+
+function Workspace({ route, username, exit }: { route: string; username?: string; exit?: ReactNode }) {
   const page = project.pages.find(item => item.route === route);
   const entity = project.entities.find(item => route === `/${item.slug}`);
   const mainEntity = project.entities[0];
@@ -93,6 +100,7 @@ export default function Site({ route }: { route: string }) {
         {project.entities.map(item => <a key={item.slug} href={`/${item.slug}`} aria-current={entity === item ? 'page' : undefined}>
           {project.entities.length === 1 ? 'Records' : item.label}</a>)}
       </nav>
+      {username && <div className="signed-in"><span>{username}</span>{exit}</div>}
     </div></header>
     <main id="main" tabIndex={-1} className="shell">
       {entity ? <><div className="page-intro"><h1>{entity.label} records</h1></div><Records key={entity.slug} entity={entity} /></>

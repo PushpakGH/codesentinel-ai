@@ -1,0 +1,9 @@
+import type { ReactNode } from 'react';
+
+export function fetchRecords(path: string, options?: RequestInit) {
+  return fetch(path, { ...options, cache: 'no-store', redirect: 'error' });
+}
+
+export function Account({ children }: { route: string; children: (username: string, exit: ReactNode) => ReactNode }) {
+  return children('', null);
+}

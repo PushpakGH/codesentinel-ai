@@ -55,6 +55,7 @@ async function checkStartup(cwd, spec, signal, { mongoUri, exercise } = {}) {
       if (!health.ok || (await health.json()).status !== 'ok') throw new Error('Generated API did not pass its health check.');
     }
     const routes = [...spec.pages.map(page => page.route), ...spec.entities.map(entity => `/${entity.slug}`)];
+    if (spec.access === 'private') routes.push('/login', '/register');
     for (const route of routes.filter(route => route !== '/')) {
       signal?.throwIfAborted();
       const page = await request(route);
@@ -66,7 +67,7 @@ async function checkStartup(cwd, spec, signal, { mongoUri, exercise } = {}) {
     for (const entity of spec.entities) {
       signal?.throwIfAborted();
       const invalidId = await request(`/api/${entity.slug}/invalid-id`);
-      if (invalidId.status !== 400 || typeof (await invalidId.json()).error !== 'string') {
+      if (invalidId.status !== (spec.access === 'private' ? 401 : 400) || typeof (await invalidId.json()).error !== 'string') {
         throw new Error(`Generated records endpoint did not pass its startup check. ${output}`);
       }
     }

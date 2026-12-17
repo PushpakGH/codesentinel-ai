@@ -10,6 +10,20 @@ const MCPServer = require('../src/mcp/server');
 const { Client } = require('@modelcontextprotocol/sdk/client/index.js');
 const { InMemoryTransport } = require('@modelcontextprotocol/sdk/inMemory.js');
 
+test('MCP distinguishes automatic account fields, selectable panels and reference-only controls', async () => {
+  const events = new EventEmitter();
+  const search = await handleToolCall('search_components', { query: 'login', builder_only: true, slot: 'account' }, events);
+  expect(search.top_matches[0].blueprintId).toBeUndefined();
+  const info = await handleToolCall('get_component_context', { registry: 'base-ui', components: ['field', 'tabs', 'combobox'] }, events);
+  expect(info.components[0]).toMatchObject({ contract: { automatic: true }, example: { access: 'private' } });
+  expect(info.components[1].example.nodes).toHaveLength(info.components[1].contract.minNodes);
+  expect(info.components[2].example).toBeUndefined();
+  const preview = await handleToolCall('plan_project', { prompt: 'Next.js inventory', access: 'private' }, events);
+  expect(preview.markdown).toContain('base-ui-field');
+  await expect(handleToolCall('generate_project', { projectPath: '/new/studio', blueprint: preview.spec, access: 'local' }, events))
+    .rejects.toThrow('disagree');
+});
+
 test('MCP forwards the selected stack and returns the actual builder status', async () => {
   const events = new EventEmitter();
   const progress = jest.fn();

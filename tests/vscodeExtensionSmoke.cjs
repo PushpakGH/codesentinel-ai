@@ -38,6 +38,9 @@ async function run() {
   assert.deepEqual(preview.spec.entities.map(entity => entity.slug), ['clients', 'projects']);
   const tabs = await global.mcpServer.callTool('search_components', { query: 'tabs', registry: 'base-ui', builder_only: true });
   assert.equal(tabs.top_matches[0].blueprintId, 'base-ui-tabs');
+  assert.equal(tabs.top_matches[0].contract.minNodes, 2);
+  const fields = await global.mcpServer.callTool('get_component_context', { registry: 'base-ui', components: ['field'] });
+  assert.equal(fields.components[0].example.access, 'private');
   assert.ok(preview.spec.pages[0].sections.some(section => section.component === 'base-ui-tabs'));
   const context = await global.mcpServer.readResource('codesentinel://builder/sdlc');
   assert.equal(JSON.parse(context.contents[0].text).version, 2);
@@ -72,11 +75,17 @@ async function run() {
     assert.deepEqual(components.map(item => item.id).sort(), ['base-ui-tabs', 'daisyui-steps', 'shadcn-accordion']);
     for (const component of components) await fs.access(path.join(projectPath, component.file));
     if (process.env.CODESENTINEL_VERIFY_MONGO === '1') {
-      const checked = await buildProject({ savedSpec: preview.spec, projectPath: path.join(root, 'checked-studio') },
+      const accounts = await global.mcpServer.callTool('plan_project', {
+        prompt: 'MERN studio for clients and projects', access: 'private'
+      });
+      assert.equal(accounts.spec.access, 'private');
+      const checked = await buildProject({ savedSpec: accounts.spec, projectPath: path.join(root, 'checked-studio') },
         { approve: async ({ spec }) => ({ spec, testMongo: true }) });
       assert.equal(checked.status, 'verified', checked.error);
       const proof = checked.report.checks.find(check => check.check === 'MongoDB persistence');
       assert.equal(proof.status, 'passed');
+      assert.equal(proof.evidence.ownershipChecked, true);
+      assert.equal(proof.evidence.accounts, 2);
       assert.deepEqual(proof.evidence.collections, ['clients', 'projects']);
     }
 

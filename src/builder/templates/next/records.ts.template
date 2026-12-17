@@ -24,8 +24,13 @@ async function records(request: Request, context: Context) {
     } catch { return Response.json({ error: 'Invalid JSON body.' }, { status: 400 }); }
   }
   const summary = new URL(request.url).searchParams.get('summary') === '1';
-  const result = await handleRecords(request.method, collection, id[0], body, summary);
-  return result.status === 204 ? new Response(null, { status: 204 }) : Response.json(result.body, { status: result.status });
+  const header = (key: string) => request.headers.get(key) ?? undefined;
+  const result = await handleRecords(request.method, collection, id[0], body, summary, {
+    cookie: header('cookie'), host: header('host'), workspace: header('x-workspace'), site: header('sec-fetch-site'), account: header('x-account')
+  });
+  const headers = new Headers({ 'Cache-Control': 'private, no-store' });
+  if (result.cookie) headers.set('Set-Cookie', result.cookie);
+  return result.status === 204 ? new Response(null, { status: 204, headers }) : Response.json(result.body, { status: result.status, headers });
 }
 
 export { records as GET, records as POST, records as PATCH, records as DELETE };

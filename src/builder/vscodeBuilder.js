@@ -2,7 +2,7 @@ const vscode = require('vscode');
 const { buildProject } = require('./buildProject');
 const { STACKS, proposeWithConfiguredProvider } = require('./projectSpec');
 const { describeBlueprint } = require('./blueprintArtifacts');
-const { blocks } = require('../registry/designBlocks');
+const { selectedLibraries } = require('../registry/designBlocks');
 
 async function runBuilder(request, onProgress, signal) {
   if (!vscode.workspace.isTrusted) return { status: 'failed', success: false, error: 'Trust the workspace before building a project.' };
@@ -23,14 +23,15 @@ async function runBuilder(request, onProgress, signal) {
           const mongo = willInstall && spec.entities.length > 0;
           const fullCheck = 'Build and Test MongoDB';
           const extra = mongo ? [fullCheck] : [];
-          const libraries = new Set(spec.pages.flatMap(page => page.sections.map(section => blocks[section.component]))
-            .filter(block => block.registry).map(block => block.label));
+          const libraries = selectedLibraries(spec).map(({ block }) => block.label);
           const details = [
             destination, `${STACKS[spec.stack]} · ${source === 'ai' ? 'AI blueprint' : 'Saved or local blueprint'}`,
             request.repository && `Repository context · ${request.repository.matches.length} matched files · ${request.repository.entities.length} suggested collections`,
+            spec.entities.length && (spec.access === 'private' ? 'Private accounts · Registration and sign-in with owner-only records' :
+              'Local single user · No sign-in or record isolation'),
             `Design: ${spec.design.palette} palette · ${spec.design.typography} typography · ${spec.design.navigation} navigation`,
             `Pages: ${spec.pages.map(page => page.route).join(', ')}`,
-            libraries.size && `Library components: ${[...libraries].join(', ')}`,
+            libraries.length && `Library components: ${libraries.join(', ')}`,
             spec.entities.length ? `MongoDB collections: ${spec.entities.map(entity => entity.slug).join(', ')}` : 'Scope: informational pages',
             willInstall ? 'Check sources, install locked dependencies, check types, test contracts, build, and start the app locally.' : 'Check syntax and local imports. Installation and runtime tests are disabled in settings.',
             mongo && 'Optional MongoDB test uses a temporary local mongod from PATH. It checks writes after an API restart and removes the test database. Build Project skips this test.',

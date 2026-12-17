@@ -38,7 +38,7 @@ function previewSection(section, collections) {
     const [tag, className] = section.type === 'steps' ? ['ol', 'step-list'] : ['ul', 'feature-grid'];
     body = `<${tag} class="${className}">${items.map(item => `<li><h3>${escape(item.title)}</h3><p>${escape(item.body)}</p></li>`).join('')}</${tag}>`;
   }
-  return `<section class="content-section" data-component="${escape(section.component)}" data-columns="${escape(section.columns)}">
+  return `<section class="content-section section-${escape(section.type)}" data-component="${escape(section.component)}"${section.columns ? ` data-columns="${escape(section.columns)}"` : ''}>
     <h2>${escape(section.heading)}</h2>${body}</section>`;
 }
 

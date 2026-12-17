@@ -48,7 +48,26 @@ const palettes = {
   graphite: { label: 'Graphite', canvas: '#151716', panel: '#222624', ink: '#f8f8f1', muted: '#c4cbc3', accent: '#e3ec8a', line: '#4d5651', effect: '#779959', error: '#ffc1b8' }
 };
 
-const slots = ['hero', 'features', 'steps', 'faq', 'metrics', 'composition'];
+// Feature adapters belong to generated routes. They cannot be inserted as page sections.
+const adapters = { ...blocks,
+  'base-ui-field': {
+    slot: 'account', label: 'Base UI Field', registry: 'base-ui', upstreamName: 'field', license: 'MIT',
+    url: 'https://base-ui.com/react/components/field', entry: 'Account', dependency: '@base-ui/react',
+    requires: { access: 'private' }, routes: ['/login', '/register'],
+    description: 'Linked labels, inputs and password guidance. Automatically included with private accounts.',
+    tags: ['field', 'forms', 'login', 'signup', 'registration', 'password', 'authentication']
+  }
+};
+const slots = [...new Set(Object.values(adapters).map(item => item.slot))];
+
+function selectedLibraries(spec) {
+  return Object.entries(adapters).flatMap(([id, block]) => {
+    if (!block.entry) return [];
+    const routes = block.requires ? (spec.access === block.requires.access ? block.routes : []) :
+      spec.pages.filter(page => page.sections.some(section => section.component === id)).map(page => page.route);
+    return routes.length ? [{ id, block, routes }] : [];
+  });
+}
 const defaultBlocks = { hero: 'command-header', features: 'feature-matrix', steps: 'timeline', faq: 'disclosure-stack', metrics: 'metric-strip', composition: 'canvas-grid' };
 const fontChoices = ['modern', 'editorial', 'technical'];
 const spacingChoices = ['compact', 'balanced', 'spacious'];
@@ -72,17 +91,31 @@ function rank(query, entries, style) {
   const nameQuery = phrase.replace(/\s+/g, '-');
   return entries.map(entry => {
     const keywords = new Set([entry.slot, entry.registry, entry.upstreamName, ...entry.tags, ...entry.label.toLowerCase().split(' ')]);
-    const matches = [...words].filter(word => keywords.has(word)).length;
+    const matched = [...words].filter(word => keywords.has(word));
+    const matches = matched.length;
     const exact = nameQuery === entry.name || nameQuery === entry.upstreamName;
     const score = exact ? 1 : Math.min(.94, matches * .23 + (entry.tags.includes(style) ? .12 : 0));
-    return { ...entry, score: matches || exact ? score : 0 };
+    return { ...entry, matched, score: matches || exact ? score : 0 };
   }).filter(entry => !phrase || entry.score > 0).sort(compare);
 }
 
+function componentContract(id) {
+  const block = adapters[id];
+  if (block.requires) return { automatic: true, requires: block.requires, routes: block.routes };
+  if (block.slot === 'hero') return { target: 'page.hero' };
+  const type = block.slot;
+  const content = type === 'composition' ? 'nodes' : type === 'metrics' ? 'collections' : 'items';
+  return { target: 'section.component', type, content,
+    ...(type === 'metrics' ? { requires: { database: true } } : {}),
+    ...(block.minNodes ? { minNodes: block.minNodes } : {}),
+    ...(supportsColumns(id) ? { columns: [2, 3, 4] } : {}) };
+}
+
 function searchDesignBlocks(query, { slot, style, registry, limit = 12 } = {}) {
-  const entries = Object.entries(blocks)
+  const entries = Object.entries(adapters)
     .filter(([, entry]) => !slot || entry.slot === slot)
-    .map(([name, entry]) => ({ name, registry: 'codesentinel', license: 'MIT', ...entry, columns: supportsColumns(name), installation: 'project-builder' }));
+    .map(([name, entry]) => ({ name, registry: 'codesentinel', license: 'MIT', ...entry,
+      contract: componentContract(name), columns: supportsColumns(name), installation: 'project-builder' }));
   return rank(query, registry ? entries.filter(entry => entry.registry === registry) : entries, style).slice(0, limit);
 }
 
@@ -94,12 +127,20 @@ function componentFits(name, slot) {
   return typeof name === 'string' && Object.hasOwn(blocks, name) && blocks[name].slot === slot;
 }
 
+function requestedBlocks(prompt) {
+  const normalize = text => ' ' + text.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim() + ' ';
+  const phrase = normalize(prompt);
+  return new Set(Object.entries(blocks).filter(([id, item]) =>
+    phrase.includes(normalize(id)) || (item.registry && phrase.includes(normalize(item.label)))).map(([id]) => id));
+}
+
 // Respect explicit choices. Fill open slots from the same compatible set used by Design Review.
 function suggestSection(section, prompt) {
   const slot = section.type;
   const matches = searchDesignBlocks(`${prompt} ${section.heading} ${slot}`, { slot })
     .filter(item => (!section.columns || item.columns) && (!item.minNodes || section.nodes?.length >= item.minNodes));
-  const explicit = matches.find(item => prompt.toLowerCase().includes(item.name));
+  const requested = requestedBlocks(prompt);
+  const explicit = matches.find(item => requested.has(item.name));
   if (explicit) return explicit.name;
   if (slot === 'composition' && !/\b(?:tabs?|tabbed|switcher)\b/i.test(`${prompt} ${section.heading}`)) return defaultBlocks.composition;
   matches.sort((a, b) => b.score - a.score || Number(!!b.entry) - Number(!!a.entry));
@@ -112,21 +153,13 @@ function recommendDesign(prompt, layout, hasDatabase) {
     studio: { palette: 'midnight', typography: 'modern', navigation: 'top', hero: 'split-canvas' },
     workspace: { palette: 'sage', typography: 'modern', navigation: 'rail', hero: 'command-header' }
   }[layout];
-  const suggestions = Object.fromEntries(slots.filter(slot => slot !== 'metrics' || hasDatabase).map(slot => {
-    const entries = searchDesignBlocks('', { slot, style: layout });
-    const ranked = [...searchDesignBlocks(prompt, { slot, style: layout }), ...entries];
-    const unique = [...new Map(ranked.map(entry => [entry.name, entry])).keys()];
-    return [slot, unique.map(name => ({ id: name, use: blocks[name].description,
-      ...(blocks[name].registry ? { library: blocks[name].registry, upstream: blocks[name].upstreamName, minNodes: blocks[name].minNodes } : {}),
-      ...(supportsColumns(name) ? { columns: true } : {}) }))];
-  }));
   const palette = /\b(?:dark|terminal|mono(?:chrome)?)\b/i.test(prompt) ? 'graphite'
     : /\b(?:cobalt|blue)\b/i.test(prompt) ? 'cobalt' : defaults.palette;
   const hero = /\b(?:festival|campaign|poster)\b/i.test(prompt) && !hasDatabase ? 'poster' : defaults.hero;
   const design = { palette, typography: defaults.typography, spacing: hasDatabase ? 'compact' : 'balanced',
     radius: hasDatabase ? 'soft' : 'crisp', navigation: defaults.navigation, motion: hasDatabase ? 'none' : 'subtle' };
-  return { design, hero, suggestions };
+  return { design, hero };
 }
 
-module.exports = { blocks, palettes, slots, defaultBlocks, fontChoices, spacingChoices, radiusChoices, navigationChoices,
+module.exports = { blocks, adapters, selectedLibraries, requestedBlocks, palettes, slots, defaultBlocks, fontChoices, spacingChoices, radiusChoices, navigationChoices,
   motionChoices, componentFits, recommendDesign, searchDesignBlocks, searchDesignReferences, suggestSection, supportsColumns };

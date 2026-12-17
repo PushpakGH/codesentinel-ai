@@ -3,6 +3,13 @@
   "name": "Base UI",
   "components": [
     {
+      "name": "field",
+      "category": "forms",
+      "description": "Associate a form control with its label and description.",
+      "tags": ["forms", "field", "input", "label", "password"],
+      "url": "https://base-ui.com/react/components/field"
+    },
+    {
       "name": "tabs",
       "category": "navigation",
       "description": "Switch among related panels with a keyboard-operable tab list.",

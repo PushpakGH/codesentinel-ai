@@ -1,7 +1,7 @@
 const vscode = require('vscode');
 const path = require('path');
 const { logger } = require('../utils/logger');
-const { STACKS, MAX_PROMPT_LENGTH } = require('../builder/projectSpec');
+const { STACKS, MAX_PROMPT_LENGTH, wantsAccounts } = require('../builder/projectSpec');
 const { runBuilder, showBuildResult } = require('../builder/vscodeBuilder');
 
 /**
@@ -35,6 +35,16 @@ async function generateProjectCommand() {
       ...Object.entries(STACKS).map(([id, label]) => ({ id, label }))
     ], { title: 'Project stack', ignoreFocusOut: true });
     if (!stack) return;
+    const privateAccess = { label: 'Private user accounts', id: 'private', detail: 'Sign up and sign in. Each user can only see and change their own MongoDB records.' };
+    const single = { label: 'Local single user', id: 'local', detail: 'No sign-in. Anyone with access to the app can see all local records.' };
+    const requested = wantsAccounts(userPrompt);
+    const access = stack.id === 'vite-react' && !requested ? single : await vscode.window.showQuickPick(
+      requested ? [privateAccess, single] : [single, privateAccess], { title: 'Who can access records?', ignoreFocusOut: true });
+    if (!access) return;
+    if (access.id === 'private' && stack.id === 'vite-react') {
+      vscode.window.showErrorMessage('Choose MERN for React + Vite with private accounts, or Next.js with MongoDB.');
+      return;
+    }
 
     const preferAI = vscode.workspace.getConfiguration('codeSentinel').get('projectBuilderUseAI', false);
     const ai = { label: 'AI blueprint and design', description: 'One request to the configured provider. Review or change the design before building.', id: 'ai' };
@@ -84,7 +94,7 @@ async function generateProjectCommand() {
 
     const context = await require('../builder/vscodeContext').chooseContext(userPrompt, planner.id);
     if (!context) return;
-    showBuildResult(await runBuilder({ prompt: userPrompt, projectPath, choice: stack.id, planner: planner.id, ...context }));
+    showBuildResult(await runBuilder({ prompt: userPrompt, projectPath, choice: stack.id, planner: planner.id, access: access.id, ...context }));
 
   } catch (error) {
     logger.error('Generate project command failed:', error);

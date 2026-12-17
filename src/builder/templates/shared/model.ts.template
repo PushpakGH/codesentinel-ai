@@ -22,7 +22,7 @@ export type Section = { component: string; columns?: number } & (
 );
 type Page = { route: string; label: string; heading: string; body: string; sections: Section[]; hero: string;
   eyebrow?: string; action?: { label: string; route: string } };
-type Project = { title: string; description: string; pages: Page[]; databaseName: string;
+type Project = { title: string; description: string; pages: Page[]; databaseName: string; access: 'private' | 'local';
   design: { navigation: 'top' | 'rail'; motion: 'none' | 'subtle' }; entities: CollectionSpec[] };
 
 export const project = data as Project;

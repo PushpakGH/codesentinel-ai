@@ -33,7 +33,7 @@ async function handlePlanProject(params, progress, signal) {
     await require('../builder/vscodeContext').previewContext(vscode.workspace.workspaceFolders?.[params.workspaceIndex], prompt,
       planner === 'template' ? 'the MCP client' : 'the MCP client and configured AI provider', signal);
   const plan = await planProject({ prompt, choice: projectType, title: 'Project blueprint', planner, signal,
-    repository,
+    repository, access: params.access,
     propose: planner !== 'template' ? proposeWithConfiguredProvider : undefined });
   progress('Blueprint ready', 100);
   return { status: 'planned', ...plan, ...(repository ? { repository } : {}), markdown: describeBlueprint(plan.spec) };
@@ -49,10 +49,12 @@ async function handleGenerateProject(params, progress, signal) {
     throw new Error('Provide a project description or blueprint, absolute destination, and supported project type.');
   }
   const savedSpec = blueprint && require('../builder/projectSpec').restoreSpec(blueprint);
+  if (savedSpec && params.access !== undefined && params.access !== savedSpec.access) throw new Error('The blueprint and requested access mode disagree.');
   if (planner !== undefined && !PLANNERS.includes(planner)) throw new Error('Choose the local or AI blueprint planner.');
   if (savedSpec && projectType !== 'auto' && projectType !== savedSpec.stack) throw new Error('The blueprint and requested stack disagree.');
   const { runBuilder } = require('../builder/vscodeBuilder');
-  return runBuilder({ prompt, projectPath, choice: projectType, ...(planner ? { planner } : {}), ...(savedSpec ? { savedSpec } : {}) }, progress, signal);
+  return runBuilder({ prompt, projectPath, choice: projectType, ...(params.access ? { access: params.access } : {}),
+    ...(planner ? { planner } : {}), ...(savedSpec ? { savedSpec } : {}) }, progress, signal);
 }
 
 /**
@@ -208,7 +210,8 @@ async function handleSearchComponents(params) {
       description: r.description,
       tags: r.tags,
       useCase: r.useCase,
-      ...(r.slot ? { slot: r.slot, columns: r.columns, blueprintId: r.name } : {}),
+      ...(r.slot ? { slot: r.slot, contract: r.contract, matched: r.matched, columns: r.columns,
+        ...(!r.contract.automatic ? { blueprintId: r.name } : {}) } : {}),
       ...(r.upstreamName ? { upstreamName: r.upstreamName, dependency: r.dependency } : {}),
       ...(r.url || getRegistry(r.registry)?.website ? { url: r.url || getRegistry(r.registry).website } : {}),
       ...(r.license ? { license: r.license } : {}),
@@ -256,7 +259,12 @@ const handlers = {
   fix_code: handleFixCode,
   generate_tests: handleGenerateTests,
   search_components: handleSearchComponents,
-  get_component_context: ({ registry, components }) => require('../registry/catalog').componentContext(registry, components)
+  get_component_context: async ({ registry, components }) => {
+    const result = await require('../registry/catalog').componentContext(registry, components);
+    const { componentExample } = require('../builder/blueprintContext');
+    return { ...result, components: result.components.map(item => item.installation === 'project-builder'
+      ? { ...item, example: componentExample(item.name) } : item) };
+  }
 };
 
 module.exports = { handleToolCall };

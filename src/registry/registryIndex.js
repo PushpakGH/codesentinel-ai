@@ -93,7 +93,7 @@ const AVAILABLE_REGISTRIES = [
     type: 'component-based',
     website: 'https://base-ui.com/react',
     description: 'Unstyled accessible React primitives with project-owned styling.',
-    totalComponents: 5,
+    totalComponents: 6,
     categories: ['navigation', 'overlay', 'forms', 'data-display'],
     supported: true,
     installation: { npm: 'npm install @base-ui/react' }

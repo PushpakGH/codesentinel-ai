@@ -6,7 +6,9 @@ const { renderDesignPreview } = require('./designPreview');
 const { normalizeDesign } = require('./designPlan');
 const { validateSpec, proposeWithConfiguredProvider } = require('./projectSpec');
 const { blocks, palettes, fontChoices, spacingChoices, radiusChoices, navigationChoices,
-  motionChoices, searchDesignBlocks, supportsColumns, recommendDesign } = require('../registry/designBlocks');
+  motionChoices, searchDesignBlocks, supportsColumns } = require('../registry/designBlocks');
+
+const { componentContext } = require('./componentContext');
 
 const designChoices = [
   ['palette', 'Palette', Object.keys(palettes)],
@@ -18,12 +20,12 @@ const designChoices = [
 ];
 
 async function reviseDesign(spec, feedback, signal, propose = proposeWithConfiguredProvider) {
-  const { suggestions } = recommendDesign(feedback, spec.layout, Boolean(spec.entities.length));
-  const context = JSON.stringify({ feedback, design: spec.design, catalog: suggestions,
+  const { designCatalog, routeMatches } = componentContext(spec, feedback);
+  const context = JSON.stringify({ feedback, design: spec.design, catalog: designCatalog, routeMatches,
     pages: spec.pages.map(({ route, heading, hero, eyebrow, sections }) => ({ route, heading, hero, eyebrow, sections })),
     collections: spec.entities.map(({ slug, label }) => ({ slug, label })) });
   const raw = await propose(context, { signal, maxTokens: 3200, stream: false, temperature: 0.35,
-    systemPrompt: 'Revise only the visual design. Return a JSON object with design and pages. For any page being changed, include its existing route and only the hero, eyebrow or sections you want to change. Keep routes and data requirements intact. Choose IDs from catalog. Use only known section structures. Do not include code, file paths, or asset URLs.' });
+    systemPrompt: 'Revise only the visual design. Return a JSON object with design and pages. For any page being changed, include its existing route and only the hero, eyebrow or sections you want to change. Keep routes and data requirements intact. Choose IDs by section type from catalog. Consider routeMatches and respect minNodes and supported columns. Use only known section structures. Do not include code, file paths, or asset URLs.' });
   signal?.throwIfAborted();
   if (typeof raw !== 'string' || raw.length > 26000) throw new Error('The provider returned an invalid design update.');
   const revision = JSON.parse(raw);

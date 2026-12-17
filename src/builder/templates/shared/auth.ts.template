@@ -1,0 +1,99 @@
+import { createHash, randomBytes, randomUUID, scrypt, timingSafeEqual } from 'node:crypto';
+import type { Db } from 'mongodb';
+import { project } from './model.ts';
+
+type Account = { _id: string; ownerId: string; salt: string; digest: string };
+type Session = { _id: string; username: string; ownerId: string; expiresAt: Date };
+type Attempts = { _id: string; count: number; expiresAt: Date };
+export type AuthHeaders = {
+  cookie?: string; host?: string; workspace?: string; site?: string; account?: string;
+};
+export type Result = { status: number; body: unknown; cookie?: string };
+const lifetime = 12 * 60 * 60;
+const cookieName = project.databaseName + '_session';
+const hash = (value: string) => createHash('sha256').update(value).digest('hex');
+const denied = { status: 401, body: { error: 'Please sign in.' } };
+const busy = { status: 429, body: { error: 'Too many attempts. Please try again later.' } };
+let hashing = 0;
+
+function derive(password: string, salt: string) {
+  return new Promise<Buffer>((resolve, reject) => {
+    scrypt(password, salt, 64, { N: 32768, r: 8, p: 3, maxmem: 64 * 1024 * 1024 },
+      (error, key) => error ? reject(error) : resolve(key));
+  });
+}
+
+function cookie(token: string, host = '') {
+  const local = /^(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?$/i.test(host);
+  return `${cookieName}=${token}; Path=/api; HttpOnly; SameSite=Strict; Max-Age=${token ? lifetime : 0}${local ? '' : '; Secure'}`;
+}
+
+async function signIn(db: Db, register: boolean, body: unknown, headers: AuthHeaders, previous?: string): Promise<Result> {
+  if (!body || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).length !== 2 ||
+      !('username' in body) || typeof body.username !== 'string' || !/^[a-zA-Z0-9_-]{3,40}$/.test(body.username) ||
+      !('password' in body) || typeof body.password !== 'string' || body.password.length < 15 || body.password.length > 128) {
+    return { status: 400, body: { error: 'Use a 3–40 character username and a password of 15–128 characters.' } };
+  }
+  const username = body.username.toLowerCase();
+  const attempts = db.collection<Attempts>('_auth_attempts');
+  const sessions = db.collection<Session>('_auth_sessions');
+  const users = db.collection<Account>('_auth_users');
+  await Promise.all([attempts, sessions].map(collection => collection.createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 })));
+  const windowMs = 5 * 60 * 1000;
+  const counter = await attempts.findOneAndUpdate({ _id: hash(username) + ':' + Math.floor(Date.now() / windowMs) },
+    { $inc: { count: 1 }, $setOnInsert: { expiresAt: new Date(Date.now() + windowMs) } }, { upsert: true, returnDocument: 'after' });
+  if (!counter || counter.count > 10) return busy;
+  const existing = await users.findOne({ _id: username });
+  const salt = existing?.salt ?? randomBytes(16).toString('hex');
+  if (hashing >= 4) return busy;
+  hashing++;
+  let key: Buffer;
+  try { key = await derive(body.password, salt); }
+  finally { hashing--; }
+  let ownerId: string;
+  if (register) {
+    ownerId = randomUUID();
+    try {
+      await users.insertOne({ _id: username, salt, digest: key.toString('hex'), ownerId });
+    } catch (error) {
+      if (error && typeof error === 'object' && 'code' in error && error.code === 11000) {
+        return { status: 409, body: { error: 'That username is unavailable.' } };
+      }
+      throw error;
+    }
+  } else {
+    if (!existing || !timingSafeEqual(key, Buffer.from(existing.digest, 'hex'))) {
+      return { status: 401, body: { error: 'Incorrect username or password.' } };
+    }
+    ownerId = existing.ownerId;
+  }
+  const token = randomBytes(32).toString('hex');
+  if (previous) await sessions.deleteOne({ _id: previous });
+  await sessions.insertOne({ _id: hash(token), username, ownerId, expiresAt: new Date(Date.now() + lifetime * 1000) });
+  return { status: register ? 201 : 200, body: { username }, cookie: cookie(token, headers.host) };
+}
+
+// Callers supply HTTP metadata only. An opaque session is the only source of ownership.
+export async function authorize(method: string, slug: string, id: string | undefined, body: unknown,
+  headers: AuthHeaders, database: () => Promise<Db>): Promise<Result | { ownerId: string }> {
+  if (method !== 'GET' && (headers.workspace !== '1' || (headers.site && headers.site !== 'same-origin'))) {
+    return { status: 403, body: { error: 'Use the same-origin application for changes.' } };
+  }
+  const raw = headers.cookie?.split(';').map(part => part.trim()).find(part => part.startsWith(cookieName + '='))?.slice(cookieName.length + 1);
+  const key = raw && /^[a-f0-9]{64}$/.test(raw) ? hash(raw) : undefined;
+  if (slug === 'auth') {
+    if (method === 'POST' && (id === 'register' || id === 'login')) {
+      return signIn(await database(), id === 'register', body, headers, key);
+    }
+    if (method === 'POST' && id === 'logout') {
+      if (key) await (await database()).collection<Session>('_auth_sessions').deleteOne({ _id: key });
+      return { status: 204, body: null, cookie: cookie('', headers.host) };
+    }
+    if (id !== 'session' || method !== 'GET') return { status: 404, body: { error: 'Route not found.' } };
+  }
+  if (!key) return denied;
+  const session = await (await database()).collection<Session>('_auth_sessions').findOne({ _id: key, expiresAt: { $gt: new Date() } });
+  if (!session?.ownerId || (headers.account !== undefined && headers.account !== session.username)) return denied;
+  if (slug === 'auth') return { status: 200, body: { username: session.username } };
+  return { ownerId: session.ownerId };
+}

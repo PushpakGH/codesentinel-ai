@@ -12,7 +12,7 @@ function createBuildReport() {
 
   return {
     approved(spec, source, planning, testMongo, repository) {
-      plan = { source, blueprintSha256: createHash('sha256').update(JSON.stringify(spec)).digest('hex'), planning,
+      plan = { source, access: spec.access, blueprintSha256: createHash('sha256').update(JSON.stringify(spec)).digest('hex'), planning,
         ...(repository ? { repository: { matchedFiles: repository.matches.length, suggestedCollections: repository.entities.length } } : {}),
         ...(spec.entities.length ? { testMongo } : {}) };
     },

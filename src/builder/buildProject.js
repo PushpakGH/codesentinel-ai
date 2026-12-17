@@ -1,7 +1,7 @@
 // @ts-check
 const fs = require('node:fs/promises');
 const path = require('node:path');
-const { planProject, restoreSpec, validateSpec, SPEC_VERSION } = require('./projectSpec');
+const { planProject, restoreSpec, validateSpec, SPEC_VERSION, accountRoutes } = require('./projectSpec');
 const { writeTemplate } = require('./templateFiles');
 const { verifyProject } = require('./runNpm');
 const { checkStartup } = require('./checkStartup');
@@ -53,7 +53,7 @@ async function checkGeneratedSources(stage, files, signal) {
  * @typedef {ReturnType<typeof restoreSpec>} Blueprint
  * @typedef {{spec: Blueprint, source: string, planning: {requests: number, outcome?: string}, notice?: string}} Plan
  * @typedef {boolean | {spec: Blueprint, testMongo?: boolean}} Approval
- * @typedef {{projectPath: string, install?: boolean, savedSpec?: unknown, prompt?: string,
+ * @typedef {{projectPath: string, install?: boolean, savedSpec?: unknown, prompt?: string, access?: 'private'|'local',
  *   repository?: Awaited<ReturnType<typeof import('./repositoryContext').repositoryContext>>['context'],
  *   choice?: 'auto'|'mern'|'vite-react'|'nextjs', planner?: 'template'|'ai'|'ai-repair'}} BuildRequest
  * @param {BuildRequest} request
@@ -86,13 +86,15 @@ async function buildProject(request, { signal, onProgress = () => {}, approve, p
     onProgress('Preparing project plan', 5);
     plan = await report.run('blueprint validation', () => request.savedSpec
       ? { spec: restoreSpec(request.savedSpec), source: 'checkpoint', planning: { requests: 0 } }
-      : planProject({ prompt: request.prompt, choice: request.choice, planner: request.planner, repository: request.repository,
+      : planProject({ prompt: request.prompt, choice: request.choice, planner: request.planner, repository: request.repository, access: request.access,
         title: path.basename(destination).replace(/[-_]/g, ' '), signal, propose }));
     signal?.throwIfAborted();
+    if (request.access !== undefined && request.access !== plan.spec.access) throw new Error('The blueprint and requested access mode disagree.');
     const approval = await approve?.(plan, destination, request.install !== false);
     if (!approval) return { status: 'cancelled', success: false, report: report.snapshot('cancelled') };
     if (typeof approval === 'object') {
       if (approval.spec?.stack !== plan.spec.stack) throw new Error('Select a different stack at the start of a new build.');
+      if (approval.spec.access !== plan.spec.access) throw new Error('Select access at the start of a new build.');
       const source = approval.spec === plan.spec ? plan.source : 'edited';
       plan = { ...plan, spec: validateSpec(approval.spec, plan.spec, plan.spec.stack), source };
     }
@@ -161,7 +163,9 @@ async function buildProject(request, { signal, onProgress = () => {}, approve, p
     onProgress('Project ready', 5);
     await save(status, evidence).catch(() => {});
     return { status, success: verified, projectPath: destination, projectType: plan.spec.stack, generatedFiles: files,
-      routes: [...plan.spec.pages.map(page => page.route), ...plan.spec.entities.map(entity => `/${entity.slug}`)],
+      access: plan.spec.access,
+      routes: [...plan.spec.pages.map(page => page.route), ...plan.spec.entities.map(entity => `/${entity.slug}`),
+        ...(plan.spec.access === 'private' ? accountRoutes : [])],
       database: plan.spec.entities.length ? 'mongodb' : null, planSource: plan.source, notice: plan.notice,
       report: evidence, reportPath,
       validation: { success: verified, checks: evidence.checks.filter(step => step.status === 'passed' &&

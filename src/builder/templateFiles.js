@@ -4,7 +4,7 @@ const { createHash } = require('node:crypto');
 const { STACKS } = require('./projectSpec');
 const { describeBlueprint, describeApi } = require('./blueprintArtifacts');
 const { designRules } = require('./designPlan');
-const { blocks } = require('../registry/designBlocks');
+const { adapters, selectedLibraries } = require('../registry/designBlocks');
 
 const templates = path.join(__dirname, 'templates');
 const workspaceManifests = ['apps/web/package.json', 'apps/api/package.json', 'packages/contracts/package.json'];
@@ -38,9 +38,11 @@ async function writeTemplate(destination, spec, projectPath) {
     [`${web}src/Records.tsx`]: 'shared/Records.tsx.template',
     [model]: 'shared/model.ts.template'
   };
-  const selected = new Set(spec.pages.flatMap(page => page.sections.map(section => section.component)));
-  const registryComponents = Object.entries(blocks).filter(([id, block]) => block.entry && selected.has(id));
-  for (const [, block] of registryComponents) files[`${web}src/${block.entry}.tsx`] = `shared/${block.entry}.tsx.template`;
+  const selected = selectedLibraries(spec);
+  if (spec.access !== 'private') files[`${web}src/Account.tsx`] = 'shared/LocalAccess.tsx.template';
+  if (spec.entities.length) files[flavor === 'mern' ? 'apps/api/auth.ts' : 'src/auth.ts'] = 'shared/auth.ts.template';
+  const registryComponents = selected.filter(({ block }) => !block.requires).map(({ id, block }) => [id, block]);
+  for (const { block } of selected) files[`${web}src/${block.entry}.tsx`] = `shared/${block.entry}.tsx.template`;
   if (flavor === 'next') {
     Object.assign(files, {
       'app/layout.tsx': 'next/layout.tsx.template',
@@ -69,18 +71,18 @@ async function writeTemplate(destination, spec, projectPath) {
   const manifest = JSON.parse(await fs.readFile(path.join(templates, files[manifestPath]), 'utf8'));
   const lock = JSON.parse(await fs.readFile(path.join(templates, files['package-lock.json']), 'utf8'));
   const locked = lock.packages[web ? 'apps/web' : ''];
-  const selectedPackages = new Set(registryComponents.map(([, block]) => block.dependency));
-  for (const { dependency } of Object.values(blocks)) {
+  const selectedPackages = new Set(selected.map(({ block }) => block.dependency));
+  for (const { dependency } of Object.values(adapters)) {
     if (!dependency || selectedPackages.has(dependency)) continue;
     delete manifest.dependencies[dependency];
     delete locked.dependencies[dependency];
   }
-  const components = registryComponents.map(([id, { registry, upstreamName, entry, dependency, url }]) => {
+  const components = selected.map(({ id, routes, block: { registry, upstreamName, entry, dependency, url } }) => {
     const version = manifest.dependencies[dependency];
     if (!version || version !== locked.dependencies[dependency] || version !== lock.packages[`node_modules/${dependency}`]?.version) {
       throw new Error(`Missing or mismatched package pin for ${id}.`);
     }
-    return { id, registry, upstreamName, file: `${web}src/${entry}.tsx`, dependency, version, url };
+    return { id, registry, upstreamName, routes, file: `${web}src/${entry}.tsx`, dependency, version, url };
   });
   delete files[manifestPath];
   delete files['package-lock.json'];
@@ -97,7 +99,7 @@ async function writeTemplate(destination, spec, projectPath) {
     '.gitignore': 'node_modules/\n.next/\ndist/\n.env\n.env.*\n!.env.example\n*.tsbuildinfo\n',
     'README.md': readme(spec)
   };
-  if (flavor !== 'vite') outputs['docs/openapi.json'] = JSON.stringify(describeApi(spec), null, 2) + '\n';
+  if (flavor !== 'vite') outputs['docs/openapi.json'] = JSON.stringify(describeApi(spec, databaseName), null, 2) + '\n';
   if (spec.entities.length) outputs['.env.example'] = `MONGODB_URI=mongodb://127.0.0.1:27017\nMONGODB_DATABASE=${databaseName}\n`;
   if (flavor === 'mern') {
     outputs['apps/api/model.ts'] = "export * from '../../packages/contracts/index.ts';\n";
@@ -118,7 +120,13 @@ function readme(spec) {
   const database = spec.entities.length ? [
     '', 'Start a local MongoDB server on port 27017 before using the records page.',
     `To use a different database, copy \`.env.example\` to \`.env\` and set the connection variables. The browser uses same-origin endpoints for ${spec.entities.map(entity => `\`/api/${entity.slug}\``).join(', ')}.`,
-    'The starter binds to localhost and is designed for one local user. Add authentication and access controls before exposing it to other users.'
+    ...(spec.access === 'private' ? [
+      '', '## Private accounts', '',
+      'Visit `/register` to create a username and password. Sign in at `/login`. Registration is open to anyone who can reach the app. Each account has its own records, counts and relationships. The generated schema and static assets are public.',
+      'Use a dedicated MongoDB database per app. Existing ownerless records stay hidden. Do not assign them automatically. Users, sessions and login counters use the reserved `_auth_` collections.',
+      'Passwords use salted scrypt hashes. Sessions expire after 12 hours and are revoked on sign-out. If writing an API client, send the session cookie and the `X-Workspace` header set to `1` for changes. See `docs/openapi.json`.',
+      'This is a local starter. For deployment use HTTPS, restrict registration as needed, configure trusted hosts, and add account recovery and abuse monitoring. It has no administrator, team sharing, email verification or password reset.'
+    ] : ['The starter binds to localhost and is designed for one local user. Add authentication and access controls before exposing it to other users.'])
   ] : [];
   return [
     `# ${STACKS[spec.stack]} project`, '',

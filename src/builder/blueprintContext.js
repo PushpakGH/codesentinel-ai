@@ -1,4 +1,4 @@
-const { blocks, palettes, fontChoices, spacingChoices, radiusChoices, navigationChoices, motionChoices,
+const { blocks, adapters, palettes, fontChoices, spacingChoices, radiusChoices, navigationChoices, motionChoices,
   searchDesignReferences } = require('../registry/designBlocks');
 
 const layouts = {
@@ -18,8 +18,26 @@ const sections = {
         { kind: 'link', title: 'View the schedule', route: '/schedule' }] } }
 };
 
+// Examples must obey the selected renderer's contract, including data and layout limits.
+function componentExample(id, collection = 'projects') {
+  if (!Object.hasOwn(adapters, id)) return undefined;
+  const block = adapters[id];
+  if (block.requires) return { ...block.requires };
+  if (block.slot === 'hero') return { hero: id };
+  if (block.slot === 'composition') return {
+    type: 'composition', component: id, heading: 'Plan your visit', nodes: [
+      { kind: 'group', title: 'Before you arrive', children: [{ kind: 'copy', title: 'Opening times', body: 'Check the schedule before you travel.' }] },
+      { kind: 'group', title: 'On arrival', children: [{ kind: 'copy', title: 'Check in', body: 'Have your booking details ready.' }] }
+    ]
+  };
+  const example = { ...sections[block.slot].shape, component: id };
+  if (block.slot === 'metrics') example.collections = [collection];
+  return example;
+}
+
 const guidance = {
   version: 2,
+  access: 'Choose private for username and password accounts with server-enforced record ownership on MERN or Next.js with MongoDB. The local option has no login. Private mode supplies /login, /register and /api/auth routes.',
   product: 'Map the request to real user journeys. Give distinct tasks their own pages. Assign a heading, concrete page copy, and relevant sections. Use layout and tone appropriate to the audience. Skip invented testimonials, fabricated metrics, or placeholder copy.',
   architecture: 'The selected template owns code and dependencies. Express or Next.js provides MongoDB-backed CRUD for the proposed collections. Choose text, number, date, boolean, select, or relation fields. Required relations must form an acyclic dependency graph. Use explicit collection slugs and add an overview at /.',
   implementation: 'A records route is generated for each collection. Use table for structured comparisons and cards for item-focused browsing. Search and editing use the installed primitives. Metrics read live API counts. A call to action must target an approved internal route.',
@@ -83,6 +101,7 @@ const designGuidance = {
 const resources = {
   'codesentinel://builder/design-patterns': { name: 'Builder design patterns', layouts, sections, external, designGuidance },
   'codesentinel://builder/component-catalog': { name: 'Build-ready component catalog', blocks, palettes, schema: designSchema,
+    automatic: Object.fromEntries(Object.entries(adapters).filter(([, block]) => block.requires)),
     references: external, upstreamComponents: searchDesignReferences('') },
   'codesentinel://builder/harness': { name: 'Builder harness and verification',
     planning: { local: 0, ai: 1, 'ai-repair': 'Up to two requests when the first returned plan needs correction' },
@@ -93,4 +112,4 @@ const resources = {
   'codesentinel://builder/sdlc': { name: 'Builder SDLC and release checks', ...guidance, fieldExamples }
 };
 
-module.exports = { layouts, sections, fieldExamples, guidance, designGuidance, resources, responseSchema };
+module.exports = { layouts, sections, fieldExamples, guidance, designGuidance, resources, responseSchema, componentExample };

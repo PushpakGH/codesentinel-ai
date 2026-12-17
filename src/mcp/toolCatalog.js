@@ -2,6 +2,7 @@ const { AjvJsonSchemaValidator } = require('@modelcontextprotocol/sdk/validation
 const { PLANNERS } = require('../builder/projectSpec');
 const { slots } = require('../registry/designBlocks');
 const { registryIds } = require('../registry/catalog');
+const access = { type: 'string', enum: ['local', 'private'], description: 'Private requires a MongoDB backend and isolates each signed-in user’s records. Local has no sign-in.' };
 
 const definitions = [
   {
@@ -12,6 +13,7 @@ const definitions = [
       type: 'object',
       properties: {
         prompt: { type: 'string', maxLength: 6000 },
+        access,
         workspaceIndex: { type: 'integer', minimum: 0, description: 'Optional trusted workspace number, starting at zero. Requires VS Code approval of the repository context before planning.' },
         projectType: { type: 'string', enum: ['nextjs', 'vite-react', 'mern', 'auto'] },
         planner: { type: 'string', enum: PLANNERS, default: 'template' }
@@ -38,6 +40,7 @@ const definitions = [
           type: 'object',
           description: 'A versioned blueprint such as spec from plan_project. This preserves the previewed plan for approval.'
         },
+        access,
         planner: { type: 'string', enum: PLANNERS, description: 'Planner to use when no reviewed blueprint is provided.' },
         projectType: {
           type: 'string',
@@ -190,7 +193,7 @@ const definitions = [
   },
   {
     name: 'search_components',
-    description: 'Find build-ready compositions and upstream UI components. Use builder_only or slot to search components that the Project Builder can render.',
+    description: 'Search UI components. Use builder_only or slot for renderable results. Use blueprintId only at contract.target. Automatic components require a feature setting. Other results are references.',
     inputSchema: {
       type: 'object',
       properties: {

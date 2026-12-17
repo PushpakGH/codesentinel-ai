@@ -19,7 +19,7 @@ Last updated 17 December 2026. Start here in a new chat. The repository is a VS 
 | --- | --- |
 | Project command and VS Code approval | `src/commands/projectGenerator.js`, `src/builder/vscodeBuilder.js`, `src/builder/vscodeContext.js` |
 | Repo retrieval, planning, constraints | `src/builder/repositoryContext.js`, `projectSpec.js`, `blueprintContext.js` |
-| Registry and design | `src/registry/designBlocks.js`, `catalog.js`, `src/builder/designReview.js`, `designPlan.js`, `designPreview.js` |
+| Registry and design | `src/registry/designBlocks.js`, `catalog.js`, `src/builder/componentContext.js`, `designReview.js`, `designPlan.js`, `designPreview.js` |
 | Template output and verification | `src/builder/templateFiles.js`, `templates/`, `buildProject.js`, `buildRepair.js`, `buildReport.js`, `runNpm.js`, `checkStartup.js`, `checkPersistence.js` |
 | MCP | `src/mcp/toolCatalog.js`, `toolHandlers.js`, `resourceHandlers.js`, `server.js` |
 | Review, chat and providers | `src/review/`, `src/chat/`, `src/services/aiClient.js`, `providerConfig.js`, `compatibleChat.js` |
@@ -34,9 +34,24 @@ Repository-aware planning is opt-in. [Implementation details and reproducible re
 
 Local workspace review checks syntax, import resolution, filename casing and cycles. The chat command `review workspace` is local. File review can send code to the configured provider. New chat history is kept in VS Code workspace storage. Legacy project chat files have not been migrated or deleted.
 
+## Private accounts
+
+Choose **Private user accounts** on MERN or Next.js in Project Builder, or use `access: "private"` with MCP planning. This enables MongoDB. Choose **Build and Test MongoDB** for an isolated two-account API check. The standalone Vite template only supports local use. Local builds and older saved plans default to ownerless records. Keep each app on its own database. No existing records are assigned to new accounts.
+
+Generated `docs/blueprint.md` lists access by actor and `docs/openapi.json` documents the session cookie and write headers. Registration is open at `/register`. Sign-in at `/login` issues a revocable 12-hour session. The server applies the authenticated owner to reads, lists, counts, writes, archival and relation lookups. Session credentials are opaque and MongoDB stores their digests. Passwords use salted scrypt. See [OWASP password storage](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html) and [session management](https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html). These local starters have no team roles, account recovery, OAuth or email verification. They require deployment-specific HTTPS, registration controls and abuse monitoring before public use.
+
+## Registry context and SDK decision
+
+Use MCP `search_components` with `builder_only: true`, then `get_component_context` for the exact name, placement contract and example. The four selectable adapters are daisyUI Cards and Steps, Base UI Tabs and a shadcn-style accordion built with Radix. Private accounts automatically use [Base UI Field](https://base-ui.com/react/components/field). Upstream references, bundled source files and selectable blueprint components have different installation paths. Verify the scaffold evidence in `docs/build-report.json` for actual generated files, routes and pinned packages.
+
+Planning and design revisions rank by request, route vocabulary, layout and approved repository libraries. Send two options per eligible slot plus retained or explicitly requested IDs. Provider schema enums follow the shortlist. Exact server validation, user approval and locked package checks remain authoritative even for providers without structured output. This is keyword ranking and checked-in metadata. It cannot synthesize arbitrary components or use every catalog item.
+
+The [shadcn registry format](https://ui.shadcn.com/docs/registry/registry-item-json) separates files and dependencies. Its [MCP server](https://ui.shadcn.com/docs/mcp) supports discovery. [json-render catalogs](https://json-render.dev/docs/catalog) constrain the vocabulary for generated UI. Those patterns fit the existing source generator. [AI SDK UI](https://ai-sdk.dev/docs/ai-sdk-ui/generative-user-interfaces) targets interactive model-driven surfaces. Revisit it for streamed chat tools if needed. The generated app runs without a model SDK, external registry download during planning, or model credentials.
+
 ## Verification on 17 December 2026
 
-- The working tree passed 108 Jest tests in 12 suites and the incremental TypeScript check. ESLint reported 29 warnings and no errors. VSCE reported a large file count and a Node deprecation warning.
+- The working tree passed 116 Jest tests in 14 suites and the incremental TypeScript check. ESLint reported 29 warnings and no errors. VSCE reported a large file count and a Node deprecation warning.
+- Two independent Chrome contexts per generated MERN and Next.js app registered users, created separate linked records and checked owner isolation in both directions. Tests covered direct IDs, list and count isolation, invalid foreign relations, forged owner fields, restart, logout, expired sessions, the five library adapters and keyboard use. No provider was called.
 - The browser suite passed with React + Vite, Next.js inventory, MERN inventory, MERN check-in and Fieldwork Studio. The studio test removed the Express handler import before compilation. The first typecheck failed, the local repair restored the missing named import and the next typecheck passed. Contract tests, production build, startup and isolated MongoDB persistence passed.
 - Chrome created a linked client, project and milestone. The test read the milestone after restarting the API and verified the saved relationship, approval flag and date. Narrow records panels now render labeled rows and sort controls. The mobile test exercised numeric ordering and edit cancellation. Screenshots were inspected at phone, tablet and desktop widths.
 - The packaged VS Code test exercised the read-only repository preview, MCP, local chat review, MERN generation, MongoDB persistence, fix preview and stale-edit rejection. The automated blueprint callback counts as one request in the studio report. No live provider was contacted and no paid fallback ran. Run a live model test separately only if requested.
@@ -58,13 +73,14 @@ The local machine previously had Playwright under an ignored tooling cache. The 
 $env:BUILDER_PLAYWRIGHT = (Resolve-Path 'node_modules/.cache/codesentinel-tools/node_modules/playwright').Path
 $env:BUILDER_CHROMIUM = 'C:/Program Files/Google/Chrome/Application/chrome.exe'
 npm run test:builder:smoke
+npm run test:builder:smoke -- --accounts
 ```
 
 Set `BUILDER_TEST_EVIDENCE` to a new empty output directory for screenshots and a source copy of the tested studio. The VS Code host test lives in `tests/vscodeExtensionSmoke.cjs`. A machine-local launcher may be available in `node_modules/.cache/codesentinel-tools/run-harness-vsix-smoke.ps1`. Inspect it before use. Set `CODESENTINEL_VERIFY_MONGO=1` for its optional isolated persistence test and verify its result file. The launcher is outside version control.
 
 ## Remaining work in priority order
 
-1. **Authentication and authorization.** Current generated apps are local, single-user projects. The planner rejects unsupported authentication and payment requests. Before enabling multi-user mode, define who can access what, choose an identity mechanism and model ownership in the shared database adapter. Enforce authorization on every list, count, read, create, edit, archive and relation lookup for both Express and Next.js. Add two-user isolation tests, including cross-owner relationship attempts, session expiry and restart. Keep the single-user option available.
+1. **Account lifecycle.** Keep private workspaces isolated by default. Define invitation and recovery policies before adding email or team identity. Add multi-tab session-switch tests and per-deployment limits before exposing a generated app publicly.
 2. **Context fidelity.** Support more real application schemas through explicit adapters. Show exclusions, conflicting model names and relationship ambiguity. Preserve approval and the context size budget. Extend incremental indexing only after measuring large-workspace latency.
 3. **Repair coverage.** Extend only with reproducible failing fixtures, deterministic validation and explicit limits. Any future model-generated patch needs a diff, user approval, a request budget, a fresh source hash and full verification. Keep arbitrary shell commands, test suppression and unapproved dependency changes out of the repair path.
 4. **Design quality.** Extend browser layout checks to more generated routes, themes, long text and keyboard flows. They currently run in the development suite. Make visual checks available during individual builds as an optional local step with a clear skipped state. Grow the set of tested registry adapters and validate emitted imports and interactions.

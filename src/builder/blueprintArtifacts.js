@@ -1,5 +1,5 @@
 const { STACKS, creationOrder } = require('./projectSpec');
-const { blocks } = require('../registry/designBlocks');
+const { selectedLibraries } = require('../registry/designBlocks');
 
 function markdown(value) {
   return value.replace(/[\\`*_{}\[\]<>#+.!|]/g, '\\$&');
@@ -15,17 +15,23 @@ function describeBlueprint(spec) {
     if (page.action) lines.push(`  - ${markdown(page.action.label)} links to \`${page.action.route}\``);
   }
   for (const entity of spec.entities) lines.push(`- \`/${entity.slug}\` — ${markdown(entity.label)} management (${entity.view})`);
-  const selected = new Set(spec.pages.flatMap(page => page.sections.map(section => section.component)));
-  const libraries = [...selected].filter(id => blocks[id]?.registry);
+  if (spec.access === 'private') {
+    lines.push('', '## Access rules', '', '| Actor | Allowed actions and data | Routes |', '| --- | --- | --- |',
+      '| Guest | Create an account, sign in, check service health | `/register`, `/login`, `/api/auth/register`, `/api/auth/login`, `/api/health` |',
+      '| Member | Check session, sign out, manage and count only personal records, link only personal records | `/api/auth/session`, `/api/auth/logout`, overview and listed collection routes |',
+      '| Other member | No access to another owner’s records, including by ID | All collection APIs |', '',
+      'The server derives ownership from the session. A matching ID outside that scope returns 404. Invalid or foreign relationships return 400. Public assets and the project schema contain no private records.');
+  }
+  const libraries = selectedLibraries(spec);
   if (libraries.length) {
     lines.push('', '## Component sources', '');
-    for (const id of libraries) {
-      const { url, label, dependency } = blocks[id];
-      lines.push(`- [${label}](${url}) uses \`${dependency}\` for \`${id}\`.`);
+    for (const { id, block: { url, label, dependency }, routes } of libraries) {
+      lines.push(`- [${label}](${url}) uses \`${dependency}\` for \`${id}\` on ${routes.join(', ')}.`);
     }
   }
   if (spec.entities.length) {
-    lines.push('', '## First records', '', 'This app is for one local user. Add authentication and server-side authorization before sharing it.', '');
+    lines.push('', '## First records', '', spec.access === 'private' ? 'Create an account at `/register`. Sign in at `/login` to return to your records.' :
+      'This app is for one local user. Add authentication and server-side authorization before sharing it.', '');
     for (const [index, entity] of creationOrder(spec.entities).entries()) {
       const links = entity.fields.filter(field => field.type === 'relation').map(field => '/' + field.collection);
       lines.push(`${index + 1}. Create a record at \`/${entity.slug}\`${links.length ? ' using records from ' + links.join(', ') : ''}. Reload the page to check the saved values.`);
@@ -63,7 +69,7 @@ const json = schema => ({ 'application/json': { schema } });
 const success = (description, schema) => ({ description, content: json(schema) });
 const error = description => success(description, { type: 'object', required: ['error'], properties: { error: { type: 'string' } } });
 
-function describeApi(spec) {
+function describeApi(spec, databaseName = 'codesentinel') {
   const paths = { '/api/health': { get: { responses: { 200: success('Server health', { type: 'object', properties: { status: { const: 'ok' } } }) } } } };
   for (const entity of spec.entities) {
     const properties = Object.fromEntries(entity.fields.map(field => [field.key, fieldSchema(field)]));
@@ -85,7 +91,40 @@ function describeApi(spec) {
       delete: { summary: 'Archive a record', responses: { 204: { description: 'Archived' }, 400: error('Invalid ID'), 404: error('Missing or archived record'), 503: error('MongoDB unavailable') } }
     };
   }
-  return { openapi: '3.1.0', info: { title: spec.title, version: '0.1.0' }, paths };
+  const api = { openapi: '3.1.0', info: { title: spec.title, version: '0.1.0' }, paths };
+  if (spec.access !== 'private') return api;
+  const session = [{ sessionCookie: [] }];
+  const header = { in: 'header', name: 'X-Workspace', required: true, schema: { type: 'string', const: '1' } };
+  const unauthorized = error('Sign in required or session expired');
+  const forbidden = error('Missing workspace header or invalid request origin');
+  api.components = { securitySchemes: { sessionCookie: { type: 'apiKey', in: 'cookie', name: databaseName + '_session' } } };
+  for (const [route, item] of Object.entries(paths)) {
+    if (route === '/api/health') continue;
+    for (const method of ['get', 'post', 'patch', 'delete']) {
+      const operation = item[method];
+      if (!operation) continue;
+      operation.security = session;
+      operation.responses[401] = unauthorized;
+      if (method !== 'get') {
+        operation.parameters = [header];
+        operation.responses[403] = forbidden;
+      }
+    }
+  }
+  const identity = { type: 'object', required: ['username'], properties: { username: { type: 'string' } } };
+  const credentials = { ...identity, additionalProperties: false, required: ['username', 'password'],
+    properties: { username: { type: 'string', pattern: '^[a-zA-Z0-9_-]{3,40}$' },
+      password: { type: 'string', format: 'password', writeOnly: true, minLength: 15, maxLength: 128 } } };
+  for (const action of ['register', 'login']) {
+    paths['/api/auth/' + action] = { post: { parameters: [header], requestBody: { required: true, content: json(credentials) },
+      responses: { [action === 'register' ? 201 : 200]: success('Starts a private session with an HttpOnly cookie', identity),
+        400: error('Invalid credentials format'), 403: forbidden, 429: error('Too many attempts'), 503: error('Account store unavailable'),
+        ...(action === 'register' ? { 409: error('Username unavailable') } : { 401: unauthorized }) } } };
+  }
+  paths['/api/auth/session'] = { get: { security: session, responses: { 200: success('Current account', identity), 401: unauthorized, 503: error('Account store unavailable') } } };
+  paths['/api/auth/logout'] = { post: { security: session, parameters: [header], requestBody: { required: true, content: json({ type: 'object' }) },
+    responses: { 204: { description: 'Session revoked' }, 403: forbidden, 503: error('Account store unavailable') } } };
+  return api;
 }
 
 module.exports = { describeBlueprint, describeApi };

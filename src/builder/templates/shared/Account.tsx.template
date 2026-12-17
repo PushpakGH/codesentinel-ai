@@ -1,0 +1,120 @@
+'use client';
+
+import { useEffect, useState, type ReactNode, type FormEvent } from 'react';
+import { project } from './model';
+import { Field } from '@base-ui/react/field';
+
+let activeAccount: string | undefined;
+const channelName = project.databaseName + '-account';
+const isAccountPage = (route: string) => route === '/register' || route === '/login';
+
+function announceChange() {
+  if (typeof BroadcastChannel === 'undefined') return;
+  const channel = new BroadcastChannel(channelName);
+  channel.postMessage('changed');
+  channel.close();
+}
+
+export async function fetchRecords(path: string, options?: RequestInit) {
+  const headers = new Headers(options?.headers);
+  if (project.access === 'private') {
+    headers.set('X-Workspace', '1');
+    if (activeAccount) headers.set('X-Account', activeAccount);
+  }
+  const response = await fetch(path, { ...options, headers, cache: 'no-store', redirect: 'error' });
+  if (response.status === 401 && project.access === 'private') window.location.replace('/login');
+  return response;
+}
+
+async function account(action: string, method: 'GET' | 'POST', body?: object) {
+  const response = await fetch('/api/auth/' + action, { method, headers: { 'Content-Type': 'application/json', 'X-Workspace': '1' },
+    body: JSON.stringify(body), cache: 'no-store', redirect: 'error' });
+  if (response.status === 204 || (response.status === 401 && action === 'session')) return null;
+  const data = await response.json();
+  if (!response.ok || typeof data.username !== 'string') throw new Error(data.error || 'Account service unavailable.');
+  return data.username as string;
+}
+
+export function Account({ route, children }: { route: string; children: (username: string, exit: ReactNode) => ReactNode }) {
+  const [user, setUser] = useState<string | null>();
+  const [error, setError] = useState('');
+  const [pending, setPending] = useState(false);
+  const [retry, setRetry] = useState(0);
+  const registering = route === '/register';
+  const heading = registering ? 'Create account' : 'Sign in';
+  useEffect(() => {
+    let live = true;
+    const channel = typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel(channelName);
+    if (channel) channel.onmessage = () => { if (activeAccount) window.location.reload(); };
+    const restore = (event: PageTransitionEvent) => { if (event.persisted) window.location.reload(); };
+    window.addEventListener('pageshow', restore);
+    account('session', 'GET').then(name => {
+      if (!live) return;
+      if (!name && !isAccountPage(route)) {
+        sessionStorage.setItem(channelName, route);
+        window.location.replace('/login');
+      } else if (name && isAccountPage(route)) window.location.replace('/');
+      else { activeAccount = name || undefined; setUser(name); }
+    }).catch(() => { if (live) setError('Could not check your session. Check the server and try again.'); });
+    return () => { live = false; channel?.close(); window.removeEventListener('pageshow', restore); };
+  }, [route, retry]);
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    setPending(true); setError('');
+    try {
+      await account(registering ? 'register' : 'login', 'POST', { username: form.get('username'), password: form.get('password') });
+      const target = sessionStorage.getItem(channelName);
+      sessionStorage.removeItem(channelName);
+      const routes = [...project.pages.map(page => page.route), ...project.entities.map(item => '/' + item.slug)];
+      announceChange();
+      window.location.replace(target && routes.includes(target) ? target : '/');
+    } catch (err) { setError((err as Error).message); setPending(false); }
+  }
+
+  async function logout() {
+    setPending(true); setError('');
+    try {
+      await account('logout', 'POST', {});
+      activeAccount = undefined;
+      announceChange();
+      window.location.replace('/login');
+    } catch { setError('Sign out failed. Check your connection and retry.'); setPending(false); }
+  }
+
+  if (user) return children(user, <div className="account-controls">
+    <button className="secondary" onClick={logout} disabled={pending}>Sign out</button>
+    {error && <p role="alert" className="error">{error}</p>}
+  </div>);
+  return <main className="site account-screen">
+    <section className="account-form" aria-labelledby="account-heading">
+      <div className="account-brand"><span aria-hidden="true">{project.title.slice(0, 1).toUpperCase()}</span>{project.title}</div>
+      {user === undefined ? <>
+        <h1 id="account-heading">Your workspace</h1>
+        {error ? <><p role="alert" className="error">{error}</p>
+          <button onClick={() => { setError(''); setRetry(value => value + 1); }}>Try again</button></>
+          : <p role="status">Checking your session…</p>}
+      </> : <>
+        <h1 id="account-heading">{heading}</h1>
+        <p>{registering ? 'Create a private workspace for your records.' : 'Access your private records.'}</p>
+        <form onSubmit={submit} aria-busy={pending}>
+          <Field.Root name="username" className="account-field">
+            <Field.Label>Username</Field.Label>
+            <Field.Control required autoComplete="username" pattern="[a-zA-Z0-9_\-]{3,40}" maxLength={40}
+              title="Use 3–40 letters, numbers, underscores or hyphens." autoCapitalize="none" />
+          </Field.Root>
+          <Field.Root name="password" className="account-field">
+            <Field.Label>Password</Field.Label>
+            <Field.Control required type="password" minLength={15} maxLength={128}
+              autoComplete={registering ? 'new-password' : 'current-password'} />
+            {registering && <Field.Description>Use 15–128 characters. Choose a unique password.</Field.Description>}
+          </Field.Root>
+          {error && <div role="alert" className="error">{error}</div>}
+          <button disabled={pending}>{pending ? 'Please wait…' : heading}</button>
+        </form>
+        <p>{registering ? 'Already registered?' : 'New here?'} <a href={registering ? '/login' : '/register'}>{registering ? 'Sign in' : 'Create account'}</a></p>
+      </>}
+    </section>
+  </main>;
+}

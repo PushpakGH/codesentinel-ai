@@ -1,8 +1,8 @@
 import { MongoClient, ObjectId, type WithId } from 'mongodb';
 import { project, parseValues, type Values } from './model.ts';
+import { authorize, type AuthHeaders, type Result } from './auth.ts';
 
-type Stored = { values: Values; createdAt: string; updatedAt: string; archivedAt?: string };
-type Result = { status: number; body: unknown };
+type Stored = { values: Values; createdAt: string; updatedAt: string; archivedAt?: string; ownerId?: string };
 let connection: Promise<MongoClient> | undefined;
 
 async function getDatabase() {
@@ -29,7 +29,15 @@ function toEntry(document: WithId<Stored>) {
 
 const missing = { status: 404, body: { error: 'Record not found.' } };
 
-export async function handleRecords(method: string, slug: string, id?: string, body?: unknown, summary = false): Promise<Result> {
+export async function handleRecords(method: string, slug: string, id?: string, body?: unknown, summary = false, headers: AuthHeaders = {}): Promise<Result> {
+  let ownerId: string | undefined;
+  if (project.access !== 'local') {
+    try {
+      const access = await authorize(method, slug, id, body, headers, getDatabase);
+      if ('status' in access) return access;
+      ownerId = access.ownerId;
+    } catch { return { status: 503, body: { error: 'Account service unavailable. Check MongoDB and try again.' } }; }
+  }
   const entity = project.entities.find(item => item.slug === slug);
   if (!entity) return missing;
   if (!['GET', 'POST', 'PATCH', 'DELETE'].includes(method) || (method === 'POST' && id) ||
@@ -39,7 +47,8 @@ export async function handleRecords(method: string, slug: string, id?: string, b
   if (id && !/^[a-f\d]{24}$/i.test(id)) return { status: 400, body: { error: 'Invalid record ID.' } };
   const values = method === 'POST' || method === 'PATCH' ? parseValues(body, entity.fields, method === 'PATCH') : undefined;
   if (values === null) return { status: 400, body: { error: 'Check the record fields and try again.' } };
-  const active = { archivedAt: { $exists: false } };
+  // Legacy ownerless records are visible only in the local single-user mode.
+  const active = { archivedAt: { $exists: false }, ownerId: ownerId ?? { $exists: false } };
   const filter = { ...active, _id: id ? new ObjectId(id) : undefined };
   try {
     const database = await getDatabase();
@@ -60,7 +69,7 @@ export async function handleRecords(method: string, slug: string, id?: string, b
     }
     if (method === 'POST') {
       const timestamp = new Date().toISOString();
-      const document = { values: values!, createdAt: timestamp, updatedAt: timestamp };
+      const document = { values: values!, createdAt: timestamp, updatedAt: timestamp, ...(ownerId ? { ownerId } : {}) };
       const result = await collection.insertOne(document);
       return { status: 201, body: toEntry({ _id: result.insertedId, ...document }) };
     }

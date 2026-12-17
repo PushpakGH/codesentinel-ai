@@ -311,6 +311,11 @@ async function main() {
       }), mongo);
       uri = `mongodb://127.0.0.1:${port}`;
     }
+    if (process.argv.includes('--accounts')) {
+      browser = await chromium.launch({ executablePath: process.env.BUILDER_CHROMIUM || undefined });
+      await require('./smokeAccounts.cjs')({ root, browser, uri, startApp, stop, freePort });
+      return;
+    }
     const cases = [['vite-react', 'vite-react', 'Build a React + Vite site for a botanical festival with an About page'], ['nextjs', 'nextjs', 'Build a Next.js MongoDB inventory with an About page and FAQ'],
       ['mern', 'mern', 'Build a MERN inventory with an About page'], ['events', 'mern', 'Build a MERN event check-in app'],
       ['studio', 'mern', 'Build Fieldwork Studio for clients, projects and milestones with daisyUI Steps']];

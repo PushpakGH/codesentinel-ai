@@ -2,9 +2,10 @@
 
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { project, type CollectionSpec, type Entry, type Field, type Value, type Values } from './model';
+import { fetchRecords } from './Account';
 
 export async function request<T>(path: string, options?: RequestInit): Promise<T> {
-  const response = await fetch(path, options);
+  const response = await fetchRecords(path, options);
   if (response.status === 204) return undefined as T;
   const body = await response.json().catch(() => null);
   if (!response.ok || body === null) throw new Error(body?.error || 'The request failed. Try again.');
