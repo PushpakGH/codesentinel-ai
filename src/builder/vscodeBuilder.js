@@ -27,6 +27,7 @@ async function runBuilder(request, onProgress, signal) {
             .filter(block => block.registry).map(block => block.label));
           const details = [
             destination, `${STACKS[spec.stack]} · ${source === 'ai' ? 'AI blueprint' : 'Saved or local blueprint'}`,
+            request.repository && `Repository context · ${request.repository.matches.length} matched files · ${request.repository.entities.length} suggested collections`,
             `Design: ${spec.design.palette} palette · ${spec.design.typography} typography · ${spec.design.navigation} navigation`,
             `Pages: ${spec.pages.map(page => page.route).join(', ')}`,
             libraries.size && `Library components: ${[...libraries].join(', ')}`,
@@ -83,7 +84,9 @@ function showBuildResult(result) {
   }
   const label = result.status === 'prepared' ? 'Project files prepared. Install dependencies and verify the build.' : 'Project built, typechecked, and started successfully.';
   const tested = result.report?.checks.some(check => check.check === 'MongoDB persistence' && check.status === 'passed');
-  const message = [label, result.database && (tested ? 'MongoDB passed the isolated restart test.' : 'MongoDB persistence was not tested.'),
+  const repairs = result.report?.checks.filter(check => check.check === 'automatic repair' && check.status === 'passed').length;
+  const message = [label, repairs && `Repaired and rechecked ${repairs} generated import(s). See Build Report for details.`,
+    result.database && (tested ? 'MongoDB passed the isolated restart test.' : 'MongoDB persistence was not tested.'),
     result.database && 'Start MongoDB or configure MONGODB_URI to use the records page.', result.notice].filter(Boolean).join(' ');
   void vscode.window.showInformationMessage(message, 'Open Folder', ...(result.report ? ['Build Report'] : []))
     .then(action => {

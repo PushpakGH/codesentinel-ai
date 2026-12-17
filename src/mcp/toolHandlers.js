@@ -29,10 +29,14 @@ async function handlePlanProject(params, progress, signal) {
   const { planProject, proposeWithConfiguredProvider } = require('../builder/projectSpec');
   const { describeBlueprint } = require('../builder/blueprintArtifacts');
   progress('Planning', 10);
+  const repository = params.workspaceIndex === undefined ? undefined :
+    await require('../builder/vscodeContext').previewContext(vscode.workspace.workspaceFolders?.[params.workspaceIndex], prompt,
+      planner === 'template' ? 'the MCP client' : 'the MCP client and configured AI provider', signal);
   const plan = await planProject({ prompt, choice: projectType, title: 'Project blueprint', planner, signal,
+    repository,
     propose: planner !== 'template' ? proposeWithConfiguredProvider : undefined });
   progress('Blueprint ready', 100);
-  return { status: 'planned', ...plan, markdown: describeBlueprint(plan.spec) };
+  return { status: 'planned', ...plan, ...(repository ? { repository } : {}), markdown: describeBlueprint(plan.spec) };
 }
 
 /**

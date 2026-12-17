@@ -23,7 +23,7 @@ const guidance = {
   product: 'Map the request to real user journeys. Give distinct tasks their own pages. Assign a heading, concrete page copy, and relevant sections. Use layout and tone appropriate to the audience. Skip invented testimonials, fabricated metrics, or placeholder copy.',
   architecture: 'The selected template owns code and dependencies. Express or Next.js provides MongoDB-backed CRUD for the proposed collections. Choose text, number, date, boolean, select, or relation fields. Required relations must form an acyclic dependency graph. Use explicit collection slugs and add an overview at /.',
   implementation: 'A records route is generated for each collection. Use table for structured comparisons and cards for item-focused browsing. Search and editing use the installed primitives. Metrics read live API counts. A call to action must target an approved internal route.',
-  release: 'The builder validates the plan, asks for approval, stages files, installs pinned dependencies, checks types and contracts, builds, and verifies server startup. The generated app includes the blueprint and OpenAPI contract.'
+  release: 'The builder validates the plan, asks for approval, stages and scans files, then optionally installs pinned dependencies, checks types and contracts, builds and verifies server startup. Only unambiguous generated imports qualify for one local repair per supported stage. Reports retain failed checks and retries. MongoDB restart testing requires explicit selection.'
 };
 
 const external = [

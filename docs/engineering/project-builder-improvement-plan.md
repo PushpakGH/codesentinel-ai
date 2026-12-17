@@ -1,5 +1,7 @@
 # CodeSentinel Project Builder audit and improvement plan
 
+For the current implementation, start with [the engineering handoff](../HANDOFF.md) and [repository context and build repair](repository-context-and-repair.md). The original findings below describe the earlier architecture.
+
 **Decision.** Keep the VS Code extension and replace its page-first builder with a workflow that applies a reviewed project plan to a versioned template, then verifies the resulting app. Ship React + Vite and React + Vite + Express + MongoDB as explicit options alongside Next.js. The first full-stack release should prove a real user action from the browser through Express to MongoDB, including persistence after a restart.
 
 **Audit scope.** The investigation followed the command palette, chat, Project History, and MCP into planning, scaffolding, generation, filesystem operations, and validation. It also reviewed builder-facing provider settings, packaging, and CI. The two supplied GenAI guides informed the resource choices and test strategy. The code-review feature was outside the audit. The findings below describe the builder before the implementation.

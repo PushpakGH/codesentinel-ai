@@ -21,6 +21,16 @@ async function run() {
     assert.ok(local.issues.some(item => item.title === 'Unresolved relative import'));
     assert.equal(local.dependencies.missingChecked, true);
     assert.ok(!JSON.stringify(local).includes('./missing'));
+    await fs.writeFile(path.join(fixture, 'research.ts'), 'export interface Expedition { name: string; budget: number }');
+    const { previewContext } = require(path.join(extension.extensionPath, 'src/builder/vscodeContext'));
+    const context = await previewContext(vscode.workspace.workspaceFolders[0], 'MERN expeditions', 'local', undefined, async (_, action) => {
+      const preview = vscode.window.activeTextEditor.document;
+      assert.match(preview.uri.scheme, /^codesentinel-context-/);
+      assert.equal(preview.isDirty, false);
+      assert.equal(JSON.parse(preview.getText()).entities[0].slug, 'expeditions');
+      return action;
+    });
+    assert.equal(context.entities[0].fields[1].key, 'budget');
   } finally { await fs.rm(fixture, { recursive: true, force: true }); }
   const result = await global.mcpServer?.callTool('discover_components', { registry: 'codesentinel' });
   assert.ok(result?.components.some(component => component.name === 'canvas-grid' && component.installation === 'project-builder'));

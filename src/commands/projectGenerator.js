@@ -82,7 +82,9 @@ async function generateProjectCommand() {
 
     const projectPath = path.join(parentPath, projectName);
 
-    showBuildResult(await runBuilder({ prompt: userPrompt, projectPath, choice: stack.id, planner: planner.id }));
+    const context = await require('../builder/vscodeContext').chooseContext(userPrompt, planner.id);
+    if (!context) return;
+    showBuildResult(await runBuilder({ prompt: userPrompt, projectPath, choice: stack.id, planner: planner.id, ...context }));
 
   } catch (error) {
     logger.error('Generate project command failed:', error);

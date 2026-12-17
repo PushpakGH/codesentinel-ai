@@ -8,6 +8,7 @@ const { checkStartup } = require('./checkStartup');
 const { checkPersistence } = require('./checkPersistence');
 const { createBuildReport, reportPath } = require('./buildReport');
 const { reviewWorkspace } = require('../review/workspaceReview');
+const { proposeRepair } = require('./buildRepair');
 
 const active = new Set();
 
@@ -33,7 +34,12 @@ async function requireNewFolder(destination) {
 async function checkGeneratedSources(stage, files, signal) {
   const { summary, issues, dependencies, sources } = await reviewWorkspace(stage, { signal });
   const blocking = issues.find(issue => issue.severity === 'high' || issue.severity === 'critical');
-  if (blocking) throw new Error(`${blocking.file} line ${blocking.line} — ${blocking.title}. ${blocking.description}`);
+  if (blocking) {
+    const error = new Error(`${blocking.file} line ${blocking.line} — ${blocking.title}. ${blocking.description}`);
+    const importIssue = blocking.type === 'dependency'
+      ? { file: blocking.file, line: blocking.line, hash: blocking.sourceHash } : undefined;
+    throw Object.assign(error, { importIssue });
+  }
   const checked = new Set(sources.filter(item => item.status === 'complete').map(item => item.file));
   const missing = files.find(file => /\.[cm]?[jt]sx?$/.test(file) && !checked.has(file));
   if (missing || !checked.size || summary.limited || summary.partial || summary.skipped) {
@@ -48,6 +54,7 @@ async function checkGeneratedSources(stage, files, signal) {
  * @typedef {{spec: Blueprint, source: string, planning: {requests: number, outcome?: string}, notice?: string}} Plan
  * @typedef {boolean | {spec: Blueprint, testMongo?: boolean}} Approval
  * @typedef {{projectPath: string, install?: boolean, savedSpec?: unknown, prompt?: string,
+ *   repository?: Awaited<ReturnType<typeof import('./repositoryContext').repositoryContext>>['context'],
  *   choice?: 'auto'|'mern'|'vite-react'|'nextjs', planner?: 'template'|'ai'|'ai-repair'}} BuildRequest
  * @param {BuildRequest} request
  * @param {{signal?: AbortSignal, onProgress?: (message:string, increment:number) => void,
@@ -79,7 +86,7 @@ async function buildProject(request, { signal, onProgress = () => {}, approve, p
     onProgress('Preparing project plan', 5);
     plan = await report.run('blueprint validation', () => request.savedSpec
       ? { spec: restoreSpec(request.savedSpec), source: 'checkpoint', planning: { requests: 0 } }
-      : planProject({ prompt: request.prompt, choice: request.choice, planner: request.planner,
+      : planProject({ prompt: request.prompt, choice: request.choice, planner: request.planner, repository: request.repository,
         title: path.basename(destination).replace(/[-_]/g, ' '), signal, propose }));
     signal?.throwIfAborted();
     const approval = await approve?.(plan, destination, request.install !== false);
@@ -90,22 +97,38 @@ async function buildProject(request, { signal, onProgress = () => {}, approve, p
       plan = { ...plan, spec: validateSpec(approval.spec, plan.spec, plan.spec.stack), source };
     }
     const testMongo = Boolean(plan.spec.entities.length && request.install !== false && typeof approval === 'object' && approval.testMongo === true);
-    report.approved(plan.spec, plan.source, plan.planning, testMongo);
+    report.approved(plan.spec, plan.source, plan.planning, testMongo, request.savedSpec ? undefined : request.repository);
     checkpoint = { spec: plan.spec, projectPath: destination, templateVersion: SPEC_VERSION };
     await save('in-progress');
     signal?.throwIfAborted();
     onProgress('Staging project files', 5);
     stage = await fs.mkdtemp(path.join(path.dirname(destination), '.codesentinel-stage-'));
     const { files } = await report.run('scaffold', () => writeTemplate(stage, plan.spec, destination));
+    const scan = () => checkGeneratedSources(stage, files, signal);
+    // One retry per supported stage. A retry cannot recursively schedule another repair.
+    const checked = async (check, action) => {
+      try { await report.run(check, action); }
+      catch (error) {
+        signal?.throwIfAborted();
+        if (!['generated sources', 'typecheck'].includes(check)) throw error;
+        const repair = await proposeRepair(stage, files, check, error);
+        if (!repair) throw error;
+        onProgress(`Repairing ${repair.evidence.kind} in ${repair.evidence.file}`, 0);
+        await report.run('automatic repair', async () => {
+          await repair.apply(signal);
+          return { evidence: repair.evidence };
+        });
+        signal?.throwIfAborted();
+        if (check === 'typecheck') await report.run('generated sources', scan);
+        await report.run(check, action);
+      }
+      await persistProgress();
+    };
     onProgress('Checking generated syntax and local imports', 0);
-    await report.run('generated sources', () => checkGeneratedSources(stage, files, signal));
-    await persistProgress();
+    await checked('generated sources', scan);
     const verified = request.install !== false;
     if (verified) {
-      await report.run('project verification', () => verify(stage, signal, onProgress, async (check, action) => {
-        await report.run(check, action);
-        await persistProgress();
-      }));
+      await report.run('project verification', () => verify(stage, signal, onProgress, checked));
       signal?.throwIfAborted();
       onProgress('Starting the generated app', 10);
       relocated = await fs.mkdtemp(path.join(path.dirname(destination), '.codesentinel-startup-'));

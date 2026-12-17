@@ -169,4 +169,4 @@ async function reviewWorkspace(root, { signal, onFile = () => {} } = {}) {
   return report;
 }
 
-module.exports = { reviewWorkspace };
+module.exports = { reviewWorkspace, importsOf, resolveLocal };

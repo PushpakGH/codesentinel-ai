@@ -1,5 +1,6 @@
 // @ts-check
 const { createHash, randomUUID } = require('node:crypto');
+const { diagnose } = require('./buildRepair');
 
 const reportPath = 'docs/build-report.json';
 
@@ -10,8 +11,9 @@ function createBuildReport() {
   let plan;
 
   return {
-    approved(spec, source, planning, testMongo) {
+    approved(spec, source, planning, testMongo, repository) {
       plan = { source, blueprintSha256: createHash('sha256').update(JSON.stringify(spec)).digest('hex'), planning,
+        ...(repository ? { repository: { matchedFiles: repository.matches.length, suggestedCollections: repository.entities.length } } : {}),
         ...(spec.entities.length ? { testMongo } : {}) };
     },
     async run(check, operation) {
@@ -21,7 +23,8 @@ function createBuildReport() {
         checks.push({ check, status: 'passed', durationMs: Date.now() - time, ...(result?.evidence ? { evidence: result.evidence } : {}) });
         return result;
       } catch (error) {
-        checks.push({ check, status: 'failed', durationMs: Date.now() - time });
+        const diagnosis = diagnose(check, error);
+        checks.push({ check, status: 'failed', durationMs: Date.now() - time, ...(diagnosis ? { diagnosis } : {}) });
         throw error;
       }
     },

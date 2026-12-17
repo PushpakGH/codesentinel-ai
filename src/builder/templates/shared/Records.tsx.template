@@ -45,6 +45,17 @@ export default function Records({ entity }: { entity: CollectionSpec }) {
   const [query, setQuery] = useState('');
   const [sort, setSort] = useState<{ key: string; direction: SortDirection } | null>(null);
   const form = useRef<HTMLFormElement>(null);
+  const results = useRef<HTMLElement>(null);
+  const [compact, setCompact] = useState(false);
+
+  useEffect(() => {
+    if (!results.current || entity.view !== 'table') return;
+    const observer = new ResizeObserver(([entry]) => {
+      setCompact(entry.contentRect.width < Math.max(440, fields.length * 86 + 104));
+    });
+    observer.observe(results.current);
+    return () => observer.disconnect();
+  }, [entity.view, fields.length]);
 
   const load = useCallback(async (signal?: AbortSignal) => {
     setLoading(true);
@@ -154,7 +165,7 @@ export default function Records({ entity }: { entity: CollectionSpec }) {
           {editing && <button className="secondary" disabled={pending} type="button" onClick={reset}>Cancel edit</button>}</div>
       </form>
     </section>
-    <section className="panel results" aria-label="Saved records" aria-busy={loading}>
+    <section className="panel results" ref={results} aria-label="Saved records" aria-busy={loading}>
       <div className="results-heading"><h2>Saved records</h2>
         {entries.length > 0 && <input type="search" aria-label="Filter records" placeholder="Filter records" value={query} onChange={event => setQuery(event.target.value)} />}</div>
       {notice && <p role="status">{notice}</p>}
@@ -163,7 +174,17 @@ export default function Records({ entity }: { entity: CollectionSpec }) {
         ? <button className="secondary" onClick={() => void load()}>Try again</button>
         : entries.length === 0 && <p className="muted">Your saved records will appear here.</p>}
       {filter && visible.length === 0 && entries.length > 0 && <p role="status">No records match your filter.</p>}
-      {visible.length > 0 && (entity.view === 'table' ? <div className="table-scroll" tabIndex={0} role="region" aria-label={`${label} table`}>
+      {compact && entity.view === 'table' && entries.length > 0 && <div className="compact-order">
+        <select aria-label="Sort records by" value={sort?.key || ''} onChange={event => setSort(event.target.value ?
+          { key: event.target.value, direction: 'ascending' } : null)}>
+          <option value="">Newest first</option>
+          {fields.map(field => <option key={field.key} value={field.key}>{field.label}</option>)}
+        </select>
+        {sort && <button type="button" className="secondary" onClick={() => sortBy(sort.key)}>
+          {sort.direction === 'ascending' ? 'Ascending ↑' : 'Descending ↓'}
+        </button>}
+      </div>}
+      {visible.length > 0 && (entity.view === 'table' && !compact ? <div className="table-scroll" tabIndex={0} role="region" aria-label={`${label} table`}>
         <table><thead><tr>{fields.map(field => {
           const direction = sort?.key === field.key ? sort.direction : undefined;
           const indicator = direction === 'ascending' ? '↑' : direction === 'descending' ? '↓' : '↕';

@@ -54,6 +54,15 @@ dd { margin: 0; }
 .field-help { font-size: .9rem; display: inline-block; margin-top: .3rem; }
 .results-heading, .section-heading { display: flex; align-items: baseline; flex-wrap: wrap; justify-content: space-between; gap: .75rem; }
 .results-heading input { width: min(100%, 13rem); }
+.compact-order { display: flex; gap: .5rem; margin-block: .75rem; }
+.compact-order button { white-space: nowrap; }
+.compact-order + .record-list li { border: 0; border-top: 1px solid var(--line); border-radius: 0; padding: .85rem 0; }
+.compact-order + .record-list dd { font-weight: 600; }
+@media (max-width: 620px) {
+  .results-heading { gap: 0; }
+  .results-heading input { width: 100%; }
+  .record-list .actions button { flex: 1; min-height: 44px; }
+}
 .table-scroll { overflow-x: auto; }
 table { border-collapse: collapse; width: 100%; font-size: .92rem; }
 th, td { border-bottom: 1px solid var(--line); padding: .75rem .4rem; text-align: left; vertical-align: top; }

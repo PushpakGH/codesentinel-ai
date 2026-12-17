@@ -12,6 +12,7 @@ const definitions = [
       type: 'object',
       properties: {
         prompt: { type: 'string', maxLength: 6000 },
+        workspaceIndex: { type: 'integer', minimum: 0, description: 'Optional trusted workspace number, starting at zero. Requires VS Code approval of the repository context before planning.' },
         projectType: { type: 'string', enum: ['nextjs', 'vite-react', 'mern', 'auto'] },
         planner: { type: 'string', enum: PLANNERS, default: 'template' }
       },
