@@ -1,5 +1,7 @@
+// @ts-check
 const ts = require('typescript');
 const { createHash } = require('node:crypto');
+const { hasSensitiveSource } = require('../services/sensitiveSource');
 const ProviderError = require('../services/providerError');
 
 const MAX_SOURCE = 24000;
@@ -12,15 +14,15 @@ function fingerprint(source) {
   return createHash('sha256').update(source).digest('hex');
 }
 
-function hasSensitiveSource(source) {
-  return /-----BEGIN [A-Z ]*PRIVATE KEY-----|\b(?:gh[pousr]_[a-zA-Z0-9]{24,}|AIza[a-zA-Z0-9_-]{30,}|AKIA[A-Z0-9]{16})\b/i.test(source) ||
-    /\b(?:AQ\.|sk-(?:or-v1|xt|proj)-)[a-zA-Z0-9_-]{30,}/.test(source) ||
-    /\b(?:api[_-]?key|client[_-]?secret|access[_-]?token|password)\s*[:=]\s*['"][^'"\r\n]{16,}['"]/i.test(source);
-}
-
-function syntaxFindings(source, language, limit = 30) {
+function parseSource(source, language) {
   if (!Object.hasOwn(scriptKinds, language)) return null;
   const file = ts.createSourceFile('review-source', source, ts.ScriptTarget.Latest, false, scriptKinds[language]);
+  // TypeScript attaches parser diagnostics at runtime but omits them from the public SourceFile type.
+  return /** @type {import('typescript').SourceFile & { parseDiagnostics: import('typescript').Diagnostic[] }} */ (file);
+}
+
+function syntaxFindings(source, language, limit = 30, file = parseSource(source, language)) {
+  if (!file) return null;
   const lines = source.split(/\r\n|\r|\n/);
   return file.parseDiagnostics.slice(0, limit).map(item => {
     const { line } = file.getLineAndCharacterOfPosition(item.start ?? 0);
@@ -130,4 +132,4 @@ async function reviewSource({ source, language = 'plaintext', mode = 'ai', start
     initial.discarded ? `${initial.discarded} unsupported model finding(s) were omitted.` : undefined);
 }
 
-module.exports = { MAX_SOURCE, SEVERITIES, fingerprint, syntaxFindings, hasSensitiveSource, readJson, reviewSource };
+module.exports = { MAX_SOURCE, SEVERITIES, fingerprint, parseSource, syntaxFindings, hasSensitiveSource, readJson, reviewSource };

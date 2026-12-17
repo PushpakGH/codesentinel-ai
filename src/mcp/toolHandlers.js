@@ -226,7 +226,24 @@ async function handleSearchComponents(params) {
   }
 }
 
+async function handleWorkspaceReview({ workspaceIndex = 0 }, progress, signal) {
+  const folder = vscode.workspace.workspaceFolders?.[workspaceIndex];
+  if (!vscode.workspace.isTrusted || folder?.uri.scheme !== 'file') throw new Error('Choose a trusted local workspace folder.');
+  const { reviewWorkspace } = require('../review/workspaceReview');
+  const report = await reviewWorkspace(folder.uri.fsPath, { signal, onFile: (_, index, total) => {
+    if (index % 10 === 0) progress('Checking local modules', Math.floor(index * 100 / total));
+  } });
+  progress('Analysis complete', 100);
+  const { summary, dependencies } = report;
+  const partial = summary.limited || summary.partial || summary.skipped || !summary.reviewed;
+  return { status: partial ? 'partial' : 'complete', summary: { ...summary, folderPath: undefined }, dependencies,
+    omitted: Math.max(0, report.issues.length - 50),
+    issues: report.issues.slice(0, 50).map(({ file, line, type, code, title, severity }) =>
+      ({ file, line, type, severity, title: type === 'syntax' ? `Syntax error TS${code}` : title })) };
+}
+
 const handlers = {
+  review_workspace: handleWorkspaceReview,
   plan_project: handlePlanProject,
   generate_project: handleGenerateProject,
   install_components: handleInstallComponents,

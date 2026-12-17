@@ -58,4 +58,4 @@ async function stagedSources(cwd, signal) {
   return { sources, skipped, limited: candidates.length > MAX_FILES, root };
 }
 
-module.exports = { stagedSources, addedLines };
+module.exports = { git, stagedSources, addedLines };

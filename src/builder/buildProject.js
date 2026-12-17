@@ -1,3 +1,4 @@
+// @ts-check
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { planProject, restoreSpec, validateSpec, SPEC_VERSION } = require('./projectSpec');
@@ -6,6 +7,7 @@ const { verifyProject } = require('./runNpm');
 const { checkStartup } = require('./checkStartup');
 const { checkPersistence } = require('./checkPersistence');
 const { createBuildReport, reportPath } = require('./buildReport');
+const { reviewWorkspace } = require('../review/workspaceReview');
 
 const active = new Set();
 
@@ -27,6 +29,33 @@ async function requireNewFolder(destination) {
   throw new Error('Choose a new project folder. The selected path already exists.');
 }
 
+/** @param {string} stage @param {string[]} files @param {AbortSignal} [signal] */
+async function checkGeneratedSources(stage, files, signal) {
+  const { summary, issues, dependencies, sources } = await reviewWorkspace(stage, { signal });
+  const blocking = issues.find(issue => issue.severity === 'high' || issue.severity === 'critical');
+  if (blocking) throw new Error(`${blocking.file} line ${blocking.line} — ${blocking.title}. ${blocking.description}`);
+  const checked = new Set(sources.filter(item => item.status === 'complete').map(item => item.file));
+  const missing = files.find(file => /\.[cm]?[jt]sx?$/.test(file) && !checked.has(file));
+  if (missing || !checked.size || summary.limited || summary.partial || summary.skipped) {
+    throw new Error(`Generated source analysis was incomplete${missing ? ' for ' + missing : ''}.`);
+  }
+  return { evidence: { modules: dependencies.modules, imports: dependencies.imports,
+    warnings: issues.map(({ file, line, title }) => ({ file, line, title })) } };
+}
+
+/**
+ * @typedef {ReturnType<typeof restoreSpec>} Blueprint
+ * @typedef {{spec: Blueprint, source: string, planning: {requests: number, outcome?: string}, notice?: string}} Plan
+ * @typedef {boolean | {spec: Blueprint, testMongo?: boolean}} Approval
+ * @typedef {{projectPath: string, install?: boolean, savedSpec?: unknown, prompt?: string,
+ *   choice?: 'auto'|'mern'|'vite-react'|'nextjs', planner?: 'template'|'ai'|'ai-repair'}} BuildRequest
+ * @param {BuildRequest} request
+ * @param {{signal?: AbortSignal, onProgress?: (message:string, increment:number) => void,
+ *   approve?: (plan: Plan, destination: string, willInstall: boolean) => Promise<Approval>,
+ *   propose?: typeof import('./projectSpec').proposeWithConfiguredProvider,
+ *   saveCheckpoint?: (status:string, checkpoint:object) => Promise<void>,
+ *   verify?: typeof verifyProject, startup?: typeof checkStartup, persistence?: typeof checkPersistence}} [options]
+ */
 async function buildProject(request, { signal, onProgress = () => {}, approve, propose, saveCheckpoint = async () => {},
   verify = verifyProject, startup = checkStartup, persistence = checkPersistence } = {}) {
   const report = createBuildReport();
@@ -35,6 +64,7 @@ async function buildProject(request, { signal, onProgress = () => {}, approve, p
   let destination;
   let key;
   let reserved = false;
+  /** @type {Plan} */
   let plan;
   let checkpoint;
   const save = (status, evidence = report.snapshot(status)) => saveCheckpoint(status, { ...checkpoint, report: evidence });
@@ -49,7 +79,8 @@ async function buildProject(request, { signal, onProgress = () => {}, approve, p
     onProgress('Preparing project plan', 5);
     plan = await report.run('blueprint validation', () => request.savedSpec
       ? { spec: restoreSpec(request.savedSpec), source: 'checkpoint', planning: { requests: 0 } }
-      : planProject({ ...request, title: path.basename(destination).replace(/[-_]/g, ' '), signal, propose }));
+      : planProject({ prompt: request.prompt, choice: request.choice, planner: request.planner,
+        title: path.basename(destination).replace(/[-_]/g, ' '), signal, propose }));
     signal?.throwIfAborted();
     const approval = await approve?.(plan, destination, request.install !== false);
     if (!approval) return { status: 'cancelled', success: false, report: report.snapshot('cancelled') };
@@ -58,7 +89,7 @@ async function buildProject(request, { signal, onProgress = () => {}, approve, p
       const source = approval.spec === plan.spec ? plan.source : 'edited';
       plan = { ...plan, spec: validateSpec(approval.spec, plan.spec, plan.spec.stack), source };
     }
-    const testMongo = Boolean(plan.spec.entities.length && request.install !== false && approval.testMongo === true);
+    const testMongo = Boolean(plan.spec.entities.length && request.install !== false && typeof approval === 'object' && approval.testMongo === true);
     report.approved(plan.spec, plan.source, plan.planning, testMongo);
     checkpoint = { spec: plan.spec, projectPath: destination, templateVersion: SPEC_VERSION };
     await save('in-progress');
@@ -66,6 +97,8 @@ async function buildProject(request, { signal, onProgress = () => {}, approve, p
     onProgress('Staging project files', 5);
     stage = await fs.mkdtemp(path.join(path.dirname(destination), '.codesentinel-stage-'));
     const { files } = await report.run('scaffold', () => writeTemplate(stage, plan.spec, destination));
+    onProgress('Checking generated syntax and local imports', 0);
+    await report.run('generated sources', () => checkGeneratedSources(stage, files, signal));
     await persistProgress();
     const verified = request.install !== false;
     if (verified) {

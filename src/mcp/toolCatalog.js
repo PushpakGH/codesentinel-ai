@@ -107,6 +107,12 @@ const definitions = [
     }
   },
   {
+    name: 'review_workspace',
+    description: 'Analyze a trusted local workspace folder on disk for JS/TS syntax errors, relative imports and cycles. No model calls. Returns a bounded summary without source snippets.',
+    annotations: { readOnlyHint: true, openWorldHint: false },
+    inputSchema: { type: 'object', properties: { workspaceIndex: { type: 'integer', minimum: 0, default: 0 } } }
+  },
+  {
     name: 'review_code',
     description: 'Review source with line evidence and coverage status. Local mode runs JavaScript and TypeScript syntax checks without a model.',
     annotations: { readOnlyHint: true },

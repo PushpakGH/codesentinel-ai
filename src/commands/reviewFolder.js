@@ -5,6 +5,7 @@ const { folderSources, within, MAX_FILES } = require('../review/sources');
 const { reviewSummary } = require('../review/report');
 const { withCancellation, analyzeEntries, displayReport } = require('../review/vscodeReview');
 const { runFix } = require('../review/vscodeFix');
+const { reviewWorkspace } = require('../review/workspaceReview');
 
 async function chooseFolder(requested) {
   const workspaces = (vscode.workspace.workspaceFolders || []).filter(item => item.uri.scheme === 'file');
@@ -23,24 +24,30 @@ async function chooseFolder(requested) {
 
 async function reviewFolderCommand(requested, fromChat = false) {
   try {
-    if (!vscode.workspace.isTrusted) throw new Error('Trust the workspace before requesting an AI review.');
     const folder = await chooseFolder(requested);
     if (!folder) return null;
+    const selected = fromChat === 'fix' ? { mode: 'ai' } : fromChat === true ? { mode: 'local' } :
+      await vscode.window.showQuickPick([
+        { label: 'Local workspace analysis', mode: 'local', detail: 'Check JavaScript and TypeScript syntax, imports and dependency cycles on disk. No AI requests.' },
+        { label: 'AI file review', mode: 'ai', detail: `Review up to ${MAX_FILES} eligible files with the configured provider.` }
+      ], { title: 'How should CodeSentinel review this folder?' });
+    if (!selected) return null;
+    if (selected.mode === 'ai' && !vscode.workspace.isTrusted) throw new Error('Trust the workspace before requesting an AI review.');
     const report = await withCancellation('Reviewing folder', async (progress, signal) => {
+      if (selected.mode === 'local') return reviewWorkspace(folder, { signal,
+        onFile: (entry, index, total) => progress.report({ message: `${index + 1}/${total} ${entry.file}` }) });
       const data = await folderSources(folder, signal);
       if (!data.sources.length) return analyzeEntries([], { title: 'Folder review', folderPath: folder, ...data });
-      if (!fromChat && data.sources.length > 1) {
-        const action = await vscode.window.showInformationMessage(`Review ${data.sources.length} source files?`, {
-          modal: true, detail: `The configured provider receives eligible source files. The review is limited to ${MAX_FILES} files.`
-        }, 'Review');
-        if (action !== 'Review') return null;
-      }
+      const action = await vscode.window.showInformationMessage(`Review ${data.sources.length} source files?`, {
+        modal: true, detail: `The configured provider receives eligible source files. The review is limited to ${MAX_FILES} files.`
+      }, 'Review');
+      if (action !== 'Review') return null;
       return await analyzeEntries(data.sources, { title: 'Folder review', folderPath: folder, signal,
         skipped: data.skipped, limited: data.limited, onFile: (entry, index) => progress.report({ message: `${index + 1}/${data.sources.length} ${entry.file}` }) });
     });
-    if (report && fromChat === false) {
+    if (report && fromChat !== 'fix') {
       await displayReport(report);
-      void vscode.window.showInformationMessage(reviewSummary(report));
+      if (!fromChat) void vscode.window.showInformationMessage(reviewSummary(report));
     }
     return report;
   } catch (error) { if (fromChat) throw error; void vscode.window.showErrorMessage(error.message); return null; }

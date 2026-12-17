@@ -1,3 +1,4 @@
+// @ts-check
 const { createHash, randomUUID } = require('node:crypto');
 
 const reportPath = 'docs/build-report.json';

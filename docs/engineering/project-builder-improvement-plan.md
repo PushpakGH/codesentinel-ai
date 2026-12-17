@@ -124,10 +124,23 @@ Generated projects carry a machine-readable report with the plan fingerprint, re
 | Scope and architecture | Stack, supported operations, requested paths, field constraints and acyclic relationships | Review the pages, collection dependencies and first-record order in the blueprint. AI repair can flag omitted paths and explicit component IDs. |
 | Design | Compatible library components, section shape and contrast | Review the palette, navigation and components before staging. See the [registry guide](../../src/registry/README.md) for buildable library adapters. |
 | Implementation | Generated web and API routes, shared types, OpenAPI, package pins and install | The scaffold report records selected library packages, versions, URLs and files. |
+| Source checks before install | Parse the staged JavaScript and TypeScript and resolve relative module paths against the generated file inventory. | The `generated sources` step records module counts, resolved imports and cycle warnings. Missing files, incomplete scans, syntax errors and casing mismatches block handoff even with installation disabled. |
 | Verification | Typecheck, contract tests, production build, direct routes, JavaScript and API errors | Disabled installation produces a prepared project with skipped checks. A failed required check blocks handoff. |
 | Persistence | Choose **Build and Test MongoDB** with local `mongod` on PATH. The builder creates linked records in dependency order, updates them, restarts the API, reads the values, archives the records and verifies counts. | A temporary loopback database isolates the test from application data. **Build Project** skips this check. |
 | Handoff | Move verified files into a new local folder and retain the approved plan for retry | Read `docs/build-report.json`, `docs/blueprint.md` and the generated README. An API restart test covers saved data, not browser usability or database disaster recovery. |
 
 The single-user starter has no identity or authorization layer. Keep it local. Production deployment, migrations, backups, monitoring and rollback require separate implementation and verification. The browser suite runs during extension development, outside the standard generated-project build.
+
+### Reusing the checks after generation
+
+Choose **CodeSentinel → Review Entire Workspace → Local workspace analysis** or call the read-only `review_workspace` MCP tool with an optional zero-based `workspaceIndex`. Both use the builder's [local analyzer](../../src/review/workspaceReview.js). It reads saved files without running the app or calling a model. The MCP response contains at most 50 findings with relative locations and counts. The editor report also shows example import chains and frequently imported files.
+
+The scan covers up to 1,000 source files, 20,000 directory entries, 512 KiB per source and 16 MiB total. Hidden folders, dependencies and common output directories are excluded. An incomplete inventory suppresses missing-import findings. The analyzer follows literal relative module paths. Aliases, package exports, computed paths, type compatibility and runtime behavior still need the project's own toolchain. Cycles are review prompts because initialization order determines whether a cycle fails.
+
+### Extension language and maintenance
+
+Keep the CommonJS host loadable by VS Code and use `npm run compile` to check the JavaScript modules marked `// @ts-check` with TypeScript and no emitted files. Start with builder approvals and verification, source analysis, reports and provider inputs. Keep validating model, MCP and disk inputs at runtime. The generated applications retain their own TypeScript projects and typecheck commands.
+
+The December 2026 source inventory found 40 of 104 JavaScript modules in `src` without a static import path from `src/extension.js`. Check command registration, dynamic imports, test entry points and packaged activation before deleting candidates. The current builder entry is [buildProject](../../src/builder/buildProject.js). Changes to the older `src/agents/projectBuilder.js` do not change its build flow.
 
 The MCP client and the internal dispatcher use the same input schemas. Clients can search and fetch details selectively, receive structured results and progress, and cancel model or build work. Registry inspection reads the checked-in catalog. Legacy model-driven installation and generation code is excluded from the VSIX. [OpenAI harness engineering](https://openai.com/index/harness-engineering/) · [Anthropic harness design](https://www.anthropic.com/research/harness-design-long-running-apps) · [MCP tool specification](https://modelcontextprotocol.io/specification/latest/server/tools)

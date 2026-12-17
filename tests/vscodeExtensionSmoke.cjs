@@ -13,6 +13,15 @@ async function run() {
   assert.ok(commands.includes('codeSentinel.resumeProject'));
   assert.ok(commands.includes('codeSentinel.localReview'));
   assert.ok(commands.includes('codeSentinel.reviewStaged'));
+  const folder = vscode.workspace.workspaceFolders[0].uri.fsPath;
+  const fixture = await fs.mkdtemp(path.join(folder, 'review-fixture-'));
+  try {
+    await fs.writeFile(path.join(fixture, 'index.ts'), "import './missing';\n");
+    const local = await global.mcpServer.callTool('review_workspace', {});
+    assert.ok(local.issues.some(item => item.title === 'Unresolved relative import'));
+    assert.equal(local.dependencies.missingChecked, true);
+    assert.ok(!JSON.stringify(local).includes('./missing'));
+  } finally { await fs.rm(fixture, { recursive: true, force: true }); }
   const result = await global.mcpServer?.callTool('discover_components', { registry: 'codesentinel' });
   assert.ok(result?.components.some(component => component.name === 'canvas-grid' && component.installation === 'project-builder'));
   const preview = await global.mcpServer.callTool('plan_project', { prompt: 'Build a MERN studio for clients and projects with Base UI tabs, daisyUI Steps and FAQ using shadcn-accordion' });
@@ -47,6 +56,7 @@ async function run() {
     const evidence = JSON.parse(await fs.readFile(path.join(projectPath, build.reportPath), 'utf8'));
     assert.equal(evidence.status, 'prepared');
     assert.equal(evidence.plan.planning.requests, 0);
+    assert.ok(evidence.checks.some(step => step.check === 'generated sources' && step.evidence?.imports > 0));
     assert.ok(evidence.checks.some(check => check.check === 'MongoDB persistence' && check.status === 'skipped'));
     const components = evidence.checks.find(check => check.check === 'scaffold').evidence.components;
     assert.deepEqual(components.map(item => item.id).sort(), ['base-ui-tabs', 'daisyui-steps', 'shadcn-accordion']);

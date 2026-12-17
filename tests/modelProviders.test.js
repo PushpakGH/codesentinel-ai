@@ -30,6 +30,15 @@ beforeEach(async () => {
 
 afterEach(() => jest.restoreAllMocks());
 
+test('blocks credential-like prompts and instructions before provider selection', async () => {
+  const provider = jest.spyOn(configManager, 'getModelProvider');
+  const sample = 'API_KEY=' + 'x'.repeat(24);
+  await expect(aiClient.generate(sample)).rejects.toThrow('credentials');
+  await expect(aiClient.generate('question', { systemPrompt: sample })).rejects.toThrow('credentials');
+  expect(provider).not.toHaveBeenCalled();
+  expect(fetchMock).not.toHaveBeenCalled();
+});
+
 test('the reusable test-generation tool returns draft code and blocks potential credentials', async () => {
   Object.assign(mockSettings, { modelProvider: 'openai-compatible', openAICompatibleModel: 'fixture',
     openAICompatibleBaseUrl: 'http://127.0.0.1:1234/v1' });

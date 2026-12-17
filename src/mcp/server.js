@@ -39,7 +39,7 @@ class MCPServer extends EventEmitter {
       this.server = new Server(
         {
           name: 'codesentinel-ai',
-          version: '1.0.0',
+          version: this.context?.extension?.packageJSON?.version || require('../../package.json').version,
         },
         {
           capabilities: {
@@ -261,24 +261,9 @@ class MCPServer extends EventEmitter {
             description: 'Checked-in registry metadata, with build-ready and upstream components.',
             mimeType: 'application/json',
           },
-          {
-            uri: 'codesentinel://registry/shadcn',
-            name: 'Shadcn UI Components',
-            description: 'Detailed component list for shadcn/ui registry',
-            mimeType: 'application/json',
-          },
-          {
-            uri: 'codesentinel://registry/magicui',
-            name: 'Magic UI Components',
-            description: 'Animated components from Magic UI',
-            mimeType: 'application/json',
-          },
-          {
-            uri: 'codesentinel://registry/aceternity',
-            name: 'Aceternity UI Components',
-            description: 'Beautiful animated components from Aceternity',
-            mimeType: 'application/json',
-          },
+          ...require('../registry/catalog').registryIds.map(id => ({
+            uri: `codesentinel://registry/${id}`, name: `${id} components`, mimeType: 'application/json'
+          })),
           {
             uri: 'codesentinel://project/current-state',
             name: 'Current Project State',

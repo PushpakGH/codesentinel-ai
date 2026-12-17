@@ -26,8 +26,9 @@ async function analyzeEntries(entries, options) {
 
 function markdownReport(report) {
   const clean = value => String(value || '').replace(/[\\`*_{}\[\]<>#+.!|]/g, '\\$&');
-  const { reviewSummary } = require('./report');
+  const { reviewSummary, dependencySummary } = require('./report');
   const lines = [`# ${clean(report.title)}`, '', clean(reviewSummary(report)), ''];
+  if (report.dependencies) lines.push(clean(dependencySummary(report)), '');
   for (const issue of report.issues) {
     lines.push(`## ${clean(issue.title)}`, '', `${clean(issue.file)} · line ${issue.line} · ${issue.severity}`, '', clean(issue.description), '');
     if (issue.suggestion) lines.push(clean(issue.suggestion), '');

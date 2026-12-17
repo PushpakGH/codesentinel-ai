@@ -99,6 +99,14 @@ test('MCP wire protocol returns structured results, progress and prompt messages
     await client.connect(clientTransport);
     const discovery = await client.listTools();
     expect(discovery.tools.map(tool => tool.name)).toContain('get_component_context');
+    expect(discovery.tools.map(tool => tool.name)).toContain('review_workspace');
+    const resources = await client.listResources();
+    for (const id of require('../src/registry/catalog').registryIds) {
+      const uri = `codesentinel://registry/${id}`;
+      expect(resources.resources.map(item => item.uri)).toContain(uri);
+      const result = await client.readResource({ uri });
+      expect(JSON.parse(result.contents[0].text).registry).toBe(id);
+    }
     const progress = jest.fn();
     const planned = await client.callTool({ name: 'plan_project', arguments: { prompt: 'Plan a MERN inventory' } },
       undefined, { onprogress: progress });

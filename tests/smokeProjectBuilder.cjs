@@ -299,16 +299,20 @@ async function main() {
         return JSON.stringify(example);
       }
     };
+    // CI may supply MongoDB as a service without a local mongod executable.
+    // The browser journeys still test that database after API restarts.
+    const isolated = !process.env.BUILDER_TEST_MONGO;
     const results = await Promise.all(cases.map(([name, choice, prompt]) => buildProject({ projectPath: path.join(root, name), choice, prompt }, {
-      approve: async ({ spec }) => ['nextjs', 'studio'].includes(name) ? { spec, testMongo: true } : true,
+      approve: async ({ spec }) => isolated && ['nextjs', 'studio'].includes(name) ? { spec, testMongo: true } : true,
       onProgress: message => console.log(`${name}: ${message}`), propose: proposals[name]
     })));
     for (const result of results) {
       assert.equal(result.status, 'verified', result.error);
       const evidence = JSON.parse(await fs.readFile(path.join(result.projectPath, result.reportPath), 'utf8'));
       assert.deepEqual(evidence, result.report);
+      assert.ok(evidence.checks.some(step => step.check === 'generated sources' && step.evidence?.imports > 0));
       assert.ok(evidence.checks.some(step => step.check === 'server startup' && step.evidence?.builtJavaScriptServed));
-      const mongo = [results[1], results[4]].includes(result);
+      const mongo = isolated && [results[1], results[4]].includes(result);
       assert.deepEqual(result.validation.checks, ['npm ci', 'typecheck', 'test:contract', 'build', 'server startup', ...(mongo ? ['MongoDB persistence'] : [])]);
       if (mongo) {
         const proof = evidence.checks.find(step => step.check === 'MongoDB persistence').evidence;

@@ -1,3 +1,4 @@
+// @ts-check
 const { SEVERITIES, fingerprint, reviewSource } = require('./reviewEngine');
 const { realpath } = require('node:fs/promises');
 const { readSource, within } = require('./sources');
@@ -33,6 +34,10 @@ async function reviewBatch(entries, options = {}) {
   return results;
 }
 
+/**
+ * @param {Array} results
+ * @param {{title?:string, skipped?:number, limited?:boolean, start?:number, mode?:string, folderPath?:string}} [options]
+ */
 function makeReport(results, { title = 'Code review', skipped = 0, limited = false, start = Date.now(), mode = 'ai', folderPath } = {}) {
   const issues = results.flatMap(result => result.issues.map(issue => ({ ...issue, file: result.file,
     filePath: result.fullPath, uri: result.uri, sourceHash: result.sourceHash })));
@@ -56,4 +61,12 @@ function reviewSummary(report) {
   return `${summary.totalIssues} finding${summary.totalIssues === 1 ? '' : 's'} · ${scope}`;
 }
 
-module.exports = { reviewBatch, makeReport, reviewSummary };
+function dependencySummary({ dependencies }) {
+  if (!dependencies) return '';
+  const { modules, imports, missingChecked, mostImported } = dependencies;
+  return [`${modules} modules · ${imports} resolved relative imports on disk`,
+    mostImported.length && `Most imported by other files — ${mostImported.map(item => `${item.file} (${item.consumers})`).join(', ')}`,
+    !missingChecked && 'Unresolved imports were not checked because the inventory was incomplete.'].filter(Boolean).join('\n');
+}
+
+module.exports = { reviewBatch, makeReport, reviewSummary, dependencySummary };

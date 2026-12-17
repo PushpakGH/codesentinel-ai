@@ -20,6 +20,11 @@ async function generateTestsCommand() {
     return;
   }
 
+  if (!vscode.workspace.isTrusted || editor.document.uri.scheme !== 'file') {
+    vscode.window.showErrorMessage('Select source in a trusted local workspace before generating tests.');
+    return;
+  }
+  const sourceVersion = editor.document.version;
   const selection = editor.selection;
   const selectedText = editor.document.getText(selection);
 
@@ -43,17 +48,30 @@ async function generateTestsCommand() {
       // Detect test framework
       const framework = await detectTestFramework(editor.document.uri, language);
       logger.info('Detected test framework:', framework);
+      const testFilePath = await getTestFilePath(editor.document.uri, language, framework);
+      const target = await prepareTestTarget(testFilePath);
+      if (!target) return;
 
       progress.report({ message: `Generating ${framework} tests...`, increment: 40 });
-      const cleanTests = await generateTestsForCode(selectedText, language, framework, { fileName });
+      const cleanTests = await generateTestsForCode(selectedText, language, framework, { fileName, allowFallback: false });
 
       progress.report({ message: 'Creating test file...', increment: 30 });
 
-      // Determine test file path
-      const testFilePath = await getTestFilePath(editor.document.uri, language, framework);
-
-      // Write test file
-      await fs.writeFile(testFilePath.fsPath, cleanTests, 'utf-8');
+      if (editor.document.isClosed || editor.document.version !== sourceVersion) throw new Error('Source changed. Generate tests again.');
+      if (target.document) {
+        const { document, version } = target;
+        if (document.isClosed || document.isDirty || document.version !== version) throw new Error('Test file changed. Generate tests again.');
+        const existing = await vscode.window.showTextDocument(document, vscode.ViewColumn.Beside);
+        const { capture, preview } = require('../review/vscodeFix');
+        const range = new vscode.Range(document.positionAt(0), document.positionAt(document.getText().length));
+        const snapshot = capture(existing, range);
+        if (snapshot.version !== version || document.isDirty) throw new Error('Test file changed. Generate tests again.');
+        const proposal = { status: 'ready', candidate: cleanTests, replacement: cleanTests };
+        const status = await preview(existing, snapshot, proposal, { forcePreview: true });
+        if (status === 'applied') void vscode.window.showInformationMessage('Tests updated in the editor. Review and save your changes.');
+        return;
+      }
+      await fs.writeFile(testFilePath.fsPath, cleanTests, { encoding: 'utf8', flag: 'wx' });
 
       progress.report({ message: 'Opening test file...', increment: 10 });
 
@@ -67,7 +85,7 @@ async function generateTestsCommand() {
         'Add More Tests'
       ).then(action => {
         if (action === 'Run Tests') {
-          runTests(testFilePath, framework);
+          void runTests(testFilePath, framework);
         } else if (action === 'Add More Tests') {
           vscode.commands.executeCommand('codeSentinel.generateTests');
         }
@@ -389,7 +407,7 @@ async function getTestFilePath(sourceUri, language, framework) {
     // Check if __tests__ folder exists
     const testsDir = path.join(dir, '__tests__');
     try {
-      await fs.access(testsDir);
+      if (!(await fs.lstat(testsDir)).isDirectory()) throw new Error('Invalid test folder');
       testDir = testsDir;
     } catch {
       testDir = dir; // Same directory
@@ -422,44 +440,41 @@ async function getTestFilePath(sourceUri, language, framework) {
 
   const testPath = path.join(testDir, testFileName);
   
-  // Check if file already exists
-  try {
-    await fs.access(testPath);
-    const overwrite = await vscode.window.showWarningMessage(
-      `Test file already exists: ${testFileName}`,
-      'Overwrite',
-      'Cancel'
-    );
-    
-    if (overwrite !== 'Overwrite') {
-      throw new Error('User cancelled - test file already exists');
-    }
-  } catch (e) {
-    // File doesn't exist, that's fine
-  }
-
   return vscode.Uri.file(testPath);
 }
 
-/**
- * Run tests in terminal
- * @private
- */
+async function prepareTestTarget(uri) {
+  let stat;
+  try { stat = await fs.lstat(uri.fsPath); }
+  catch (error) {
+    if (error.code === 'ENOENT') return {};
+    throw error;
+  }
+  if (!stat.isFile()) throw new Error('Choose a regular test file.');
+  const document = await vscode.workspace.openTextDocument(uri);
+  if (document.isDirty) throw new Error('Save your existing test edits before generating tests.');
+  const version = document.version;
+  const answer = await vscode.window.showWarningMessage(
+    `${path.basename(uri.fsPath)} already exists. Generate a replacement for review?`, 'Preview replacement', 'Cancel');
+  return answer === 'Preview replacement' ? { document, version } : null;
+}
+
 function runTests(testFilePath, framework) {
-  const terminal = vscode.window.createTerminal('Test Runner');
-  terminal.show();
-
-  const commands = {
-    'jest': `npx jest "${testFilePath.fsPath}"`,
-    'vitest': `npx vitest run "${testFilePath.fsPath}"`,
-    'mocha': `npx mocha "${testFilePath.fsPath}"`,
-    'pytest': `pytest "${testFilePath.fsPath}" -v`,
-    'unittest': `python -m unittest "${testFilePath.fsPath}"`,
-    'playwright': `npx playwright test "${testFilePath.fsPath}"`
-  };
-
-  const command = commands[framework] || commands.jest;
-  terminal.sendText(command);
+  const scope = vscode.workspace.getWorkspaceFolder(testFilePath);
+  if (!scope || !vscode.workspace.isTrusted) return vscode.window.showWarningMessage('Run tests from a trusted workspace.');
+  const file = testFilePath.fsPath;
+  const commands = { pytest: ['pytest', file, '-v'], unittest: ['python', '-m', 'unittest', file] };
+  if (['jest', 'vitest', 'mocha', 'playwright'].includes(framework)) {
+    const args = { jest: ['--runTestsByPath'], vitest: ['run'], mocha: [], playwright: ['test'] };
+    const cli = { jest: 'jest/bin/jest', vitest: 'vitest/vitest.mjs', mocha: 'mocha/bin/mocha.js', playwright: '@playwright/test/cli' };
+    try { commands[framework] = ['node', require.resolve(cli[framework], { paths: [scope.uri.fsPath] }), ...args[framework], file]; }
+    catch { return vscode.window.showWarningMessage(`Install ${framework} locally to use Run Tests.`); }
+  }
+  if (!commands[framework]) return vscode.window.showWarningMessage(`Run ${framework} with the project’s test command.`);
+  const [program, ...args] = commands[framework];
+  const task = new vscode.Task({ type: 'codesentinel' }, scope, 'Run generated tests', 'CodeSentinel',
+    new vscode.ProcessExecution(program, args, { cwd: scope.uri.fsPath }));
+  return vscode.tasks.executeTask(task);
 }
 
 async function generateTestsForCode(code, language, framework, { fileName = 'source', signal, allowFallback = true } = {}) {
@@ -473,6 +488,7 @@ async function generateTestsForCode(code, language, framework, { fileName = 'sou
   });
   const tests = cleanTestCode(testCode);
   if (!tests?.trim()) throw new Error('The provider did not return tests.');
+  if (require('../review/reviewEngine').syntaxFindings(tests, language)?.length) throw new Error('Generated tests contain a syntax error.');
   return tests;
 }
 

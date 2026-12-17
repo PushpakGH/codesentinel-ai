@@ -10,6 +10,7 @@ const configManager = require('./configManager');
 const ErrorHandler = require('./utils/errorHandler');
 const { generateCompatible } = require('./compatibleChat');
 const ProviderError = require('./providerError');
+const { hasSensitiveSource } = require('./sensitiveSource');
 
 class AIClient {
   constructor() {
@@ -62,14 +63,16 @@ class AIClient {
   /**
    * Generate AI response with automatic fallback
    * @param {string} prompt - The prompt to send to AI
-   * @param {Object} options - Generation options
-   * @param {string} options.systemPrompt - System instructions
-   * @param {number} options.maxTokens - Max tokens to generate
-   * @param {boolean} options.stream - Enable streaming
-   * @param {Function} options.onChunk - Streaming callback
+   * @param {{systemPrompt?:string, maxTokens?:number, stream?:boolean,
+   *   onChunk?:(chunk:string) => void, temperature?:number, signal?:AbortSignal,
+   *   timeout?:number, ollamaTimeout?:number, json?:boolean, jsonSchema?:object,
+   *   quiet?:boolean, allowFallback?:boolean}} [options]
    * @returns {Promise<string>}
    */
   async generate(prompt, options = {}) {
+    if (hasSensitiveSource(prompt) || hasSensitiveSource(options.systemPrompt || '')) {
+      throw new ProviderError('Remove potential credentials before sending content to a provider.');
+    }
     const startTime = Date.now();
     this.requestCount++;
     

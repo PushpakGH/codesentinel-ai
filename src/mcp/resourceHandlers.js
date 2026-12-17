@@ -61,27 +61,11 @@ async function handleRegistryResource(uri) {
     case 'codesentinel://registry/components':
       return { contents: [{ uri, mimeType: 'application/json', text: JSON.stringify(await listAllComponents(), null, 2) }] };
 
-    case 'codesentinel://registry/codesentinel':
-      return getSingleRegistryResource(uri, 'codesentinel');
-    case 'codesentinel://registry/react-aria':
-      return getSingleRegistryResource(uri, 'react-aria');
-    case 'codesentinel://registry/shadcn':
-      return await getSingleRegistryResource(uri, 'shadcn');
-      
-    case 'codesentinel://registry/magicui':
-      return await getSingleRegistryResource(uri, 'magicui');
-      
-    case 'codesentinel://registry/aceternity':
-      return await getSingleRegistryResource(uri, 'aceternity');
-      
-    case 'codesentinel://registry/motion-primitives':
-      return await getSingleRegistryResource(uri, 'motion-primitives');
-      
-    case 'codesentinel://registry/daisyui':
-      return await getSingleRegistryResource(uri, 'daisyui');
-      
-    default:
+    default: {
+      const registry = uri.slice('codesentinel://registry/'.length);
+      if (require('../registry/catalog').registryIds.includes(registry)) return getSingleRegistryResource(uri, registry);
       throw new Error(`Unknown registry resource: ${uri}`);
+    }
   }
 }
 

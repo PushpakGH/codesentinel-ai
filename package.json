@@ -510,8 +510,8 @@
   },
   "scripts": {
     "vscode:prepublish": "npm run compile",
-    "compile": "echo 'No compilation needed for JS'",
-    "watch": "echo 'Watching for changes...'",
+    "compile": "tsc -p tsconfig.json",
+    "watch": "tsc -p tsconfig.json --watch",
     "lint": "eslint src --ext js",
     "test": "echo 'Tests not yet implemented'",
     "test:builder:smoke": "node tests/smokeProjectBuilder.cjs",

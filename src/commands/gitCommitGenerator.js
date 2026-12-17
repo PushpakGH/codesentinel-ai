@@ -8,7 +8,7 @@ const { logger } = require('../utils/logger');
 const aiClient = require('../services/aiClient');
 const gitService = require('../services/gitService');
 const { getCommitMessagePrompt, getCommitBodyPrompt } = require('../prompts/commitPrompts');
-const configManager = require('../services/configManager');
+const { hasSensitiveSource } = require('../services/sensitiveSource');
 
 /**
  * Main command - Generate commit message from staged changes
@@ -20,13 +20,15 @@ async function generateCommitMessageCommand() {
     cancellable: true
   }, async (progress, token) => {
     try {
+      if (!vscode.workspace.isTrusted) throw new Error('Trust the workspace before inspecting staged changes.');
       // Step 1: Check if Git repository exists
       progress.report({ message: 'Checking Git repository...', increment: 10 });
       
-      const isGitRepo = await gitService.isGitRepository();
-      if (!isGitRepo) {
-        vscode.window.showErrorMessage('❌ No Git repository found. Initialize Git first.');
-        return;
+      const repo = await gitService.getRepository();
+      const draft = repo.inputBox.value;
+      if (draft.trim()) {
+        const choice = await vscode.window.showWarningMessage('Replace the current commit message with a generated draft?', 'Replace draft', 'Cancel');
+        if (choice !== 'Replace draft' || repo.inputBox.value !== draft) return;
       }
 
       if (token.isCancellationRequested) return;
@@ -37,8 +39,8 @@ async function generateCommitMessageCommand() {
 
       let diff, stagedFiles;
       try {
-        diff = await gitService.getStagedDiff();
-        stagedFiles = await gitService.getStagedFiles();
+        diff = await gitService.getStagedDiff(repo);
+        stagedFiles = await gitService.getStagedFiles(repo);
       } catch (error) {
         if (error.message.includes('No staged changes')) {
           const action = await vscode.window.showWarningMessage(
@@ -54,6 +56,9 @@ async function generateCommitMessageCommand() {
         throw error;
       }
 
+      if (hasSensitiveSource(diff) || stagedFiles.some(name => /(^|\/)\.env($|\.(?!example$|sample$))|\.(pem|p12|key)$/i.test(name))) {
+        throw new Error('Use a trusted workspace and remove potential credentials from staged changes.');
+      }
       logger.info(`Found ${stagedFiles.length} staged file(s)`);
 
       if (token.isCancellationRequested) return;
@@ -73,22 +78,21 @@ async function generateCommitMessageCommand() {
       progress.report({ message: 'Generating commit message...', increment: 30 });
       logger.info('Calling AI to generate commit message...');
 
-      await aiClient.initialize();
-
       const prompt = getCommitMessagePrompt(diff, metadata);
       const commitMessage = await aiClient.generate(prompt, {
         systemPrompt: 'You are a Git commit message expert. Generate concise conventional commit messages.',
-        maxTokens: 1000
+        maxTokens: 1000, allowFallback: false
       });
 
-      const cleanMessage = commitMessage.trim().replace(/```/g, '`\n`');logger.info('Generated commit message:', cleanMessage);
+      const cleanMessage = commitMessage.trim().replace(/^```\w*\s*|\s*```$/g, '').trim();
+      if (!cleanMessage || hasSensitiveSource(cleanMessage)) throw new Error('The generated draft was empty or contained possible credentials.');
 
       if (token.isCancellationRequested) return;
 
       // Step 5: Prefill SCM input box
       progress.report({ message: 'Setting commit message...', increment: 20 });
       
-      await gitService.setCommitMessage(cleanMessage);
+      await gitService.setCommitMessage(cleanMessage, { repo, draft, diff, token });
 
       // Step 6: Show success message with options
       const action = await vscode.window.showInformationMessage(
@@ -101,7 +105,7 @@ async function generateCommitMessageCommand() {
       if (action === 'Open Source Control') {
         vscode.commands.executeCommand('workbench.view.scm');
       } else if (action === 'Generate Detailed Body') {
-        await generateDetailedBody(diff, cleanMessage);
+        await generateDetailedBody(repo, diff, cleanMessage);
       } else if (action === 'Regenerate') {
         await generateCommitMessageCommand();
       }
@@ -127,23 +131,24 @@ async function generateCommitMessageCommand() {
  * Generate detailed commit body (optional)
  * @private
  */
-async function generateDetailedBody(diff, shortMessage) {
+async function generateDetailedBody(repo, diff, shortMessage) {
   try {
     await vscode.window.withProgress({
       location: vscode.ProgressLocation.Notification,
       title: 'Generating detailed commit body...',
       cancellable: false
     }, async () => {
-      await aiClient.initialize();
+      if (repo.inputBox.value !== shortMessage || !vscode.workspace.isTrusted) return;
 
       const bodyPrompt = getCommitBodyPrompt(diff, shortMessage);
       const body = await aiClient.generate(bodyPrompt, {
         systemPrompt: 'Generate concise commit body bullet points.',
-        maxTokens: 200
+        maxTokens: 200, allowFallback: false
       });
 
       const fullMessage = `${shortMessage}\n\n${body.trim()}`;
-      await gitService.setCommitMessage(fullMessage);
+      if (hasSensitiveSource(fullMessage)) throw new Error('The generated body contained possible credentials.');
+      await gitService.setCommitMessage(fullMessage, { repo, draft: shortMessage, diff });
 
       vscode.window.showInformationMessage('✅ Detailed body added!', 'Open Source Control')
         .then(action => {

@@ -192,11 +192,34 @@ test('the approved library choice controls emitted modules, package pins and evi
   expect(result.generatedFiles).not.toContain('apps/web/src/BaseTabs.tsx');
   expect(await read('apps/web/src/RegistrySections.ts')).toContain('ShadcnAccordion');
   const evidence = result.report.checks.find(check => check.check === 'scaffold').evidence;
+  const analysis = result.report.checks.find(check => check.check === 'generated sources');
+  expect(analysis.status).toBe('passed');
+  expect(analysis.evidence.modules).toBeGreaterThan(5);
+  expect(analysis.evidence.imports).toBeGreaterThan(0);
   expect(evidence.components).toContainEqual(expect.objectContaining({ id: 'shadcn-accordion', version: '1.3.4',
     dependency: '@radix-ui/react-accordion', file: 'apps/web/src/ShadcnAccordion.tsx' }));
   const blueprint = await read('docs/blueprint.md');
   expect(blueprint).toContain('1. Create a record at `/clients`');
   expect(blueprint).toContain('2. Create a record at `/projects` using records from /clients');
+});
+
+test.each([true, false])('a broken scaffold blocks handoff before installing dependencies (install %s)', async install => {
+  const projectPath = path.join(root, 'broken');
+  const verify = jest.fn();
+  const copyFile = fs.copyFile;
+  const copy = jest.spyOn(fs, 'copyFile').mockImplementation(async (source, destination) => {
+    await copyFile(source, destination);
+    if (destination.endsWith('.tsx')) await fs.appendFile(destination, "\nimport './absent-component';\n");
+  });
+  try {
+    const result = await buildProject({ projectPath, prompt: 'React Vite portfolio', install },
+      { approve: async () => true, verify });
+    expect(result.status).toBe('failed');
+    expect(result.error).toContain('absent-component');
+    expect(result.report.checks.at(-1)).toMatchObject({ check: 'generated sources', status: 'failed' });
+    expect(verify).not.toHaveBeenCalled();
+    expect(await fs.readdir(root)).toEqual([]);
+  } finally { copy.mockRestore(); }
 });
 
 test('only the approval can select isolated persistence and a failed check blocks handoff', async () => {

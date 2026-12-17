@@ -6,7 +6,6 @@
 const vscode = require('vscode');
 const { logger } = require('../utils/logger');
 const aiClient = require('../services/aiClient');
-const configManager = require('../services/configManager');
 
 // Pre-defined snippet templates
 const SNIPPET_TEMPLATES = {
@@ -269,13 +268,17 @@ Code:`;
         progress.report({ message: `Generating ${snippetName}...`, increment: 30 });
         logger.info('Generating snippet:', { type: selected.value, name: snippetName });
 
-        await aiClient.initialize();
+        if (!vscode.workspace.isTrusted || require('../review/reviewEngine').hasSensitiveSource(prompt)) {
+          throw new Error('Use a trusted workspace and remove potential credentials.');
+        }
+        const version = editor.document.version;
+        const position = editor.selection.active;
 
         progress.report({ message: 'AI is writing code...', increment: 40 });
 
         const generatedCode = await aiClient.generate(prompt, {
           systemPrompt: 'You are an expert code generator. Generate clean, production-ready code. Return ONLY the raw code without any markdown formatting, explanations, or code blocks. Do NOT wrap in `````.',
-          maxTokens: 10000
+          maxTokens: 10000, allowFallback: false
         });
 
         // Clean up response (remove markdown, extra whitespace, etc.)
@@ -290,11 +293,10 @@ Code:`;
 
         progress.report({ message: 'Inserting code...', increment: 30 });
 
-        logger.debug('Clean code to insert:', cleanCode.substring(0, 200) + '...');
+        if (editor.document.isClosed || editor.document.version !== version) throw new Error('The document changed. Generate the snippet again.');
 
         // Step 4: Insert at cursor with proper formatting
         const success = await editor.edit(editBuilder => {
-          const position = editor.selection.active;
           
           // Add newline before if not at start of line
           const lineText = editor.document.lineAt(position.line).text;
@@ -411,7 +413,7 @@ function extractCode(response, language) {
   const looksLikeCode = codePatterns.some(pattern => pattern.test(code));
 
   if (!looksLikeCode) {
-    logger.warn('Generated content does not look like code:', code.substring(0, 100));
+    logger.warn('Generated content does not look like code.');
   }
 
   return code;

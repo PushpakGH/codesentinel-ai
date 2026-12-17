@@ -31,7 +31,7 @@ async function runBuilder(request, onProgress, signal) {
             `Pages: ${spec.pages.map(page => page.route).join(', ')}`,
             libraries.size && `Library components: ${[...libraries].join(', ')}`,
             spec.entities.length ? `MongoDB collections: ${spec.entities.map(entity => entity.slug).join(', ')}` : 'Scope: informational pages',
-            willInstall ? 'Install locked dependencies, check types, test contracts, build, and start the app for a local check.' : 'Write source files. Install and verification are disabled in settings.',
+            willInstall ? 'Check sources, install locked dependencies, check types, test contracts, build, and start the app locally.' : 'Check syntax and local imports. Installation and runtime tests are disabled in settings.',
             mongo && 'Optional MongoDB test uses a temporary local mongod from PATH. It checks writes after an API restart and removes the test database. Build Project skips this test.',
             notice
           ].filter(Boolean).join('\n');

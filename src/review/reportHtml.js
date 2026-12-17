@@ -1,4 +1,4 @@
-const { reviewSummary } = require('./report');
+const { reviewSummary, dependencySummary } = require('./report');
 const { SEVERITIES } = require('./reviewEngine');
 
 const entities = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
@@ -38,7 +38,8 @@ function reportHtml(report, nonce, id) {
   :focus-visible{outline:2px solid var(--vscode-focusBorder);outline-offset:2px} summary{cursor:pointer;font-weight:650}
   @media(max-width:420px){main{padding:.75rem}article,details{padding:.7rem}.summary-line{display:block}}
   </style></head><body><main>
-  <header><h1>${escape(report.title)}</h1><p>${metadata.mode === 'local' ? 'Local syntax checks' : 'Source review'} · ${escape(metadata.latency)} ms</p></header>
+  <header><h1>${escape(report.title)}</h1><p>${report.dependencies ? 'Syntax and relative imports' : metadata.mode === 'local' ? 'Local syntax checks' : 'Source review'} · ${escape(metadata.latency)} ms</p>
+  ${report.dependencies ? `<p>${escape(dependencySummary(report)).replaceAll('\n', '<br>')}</p>` : ''}</header>
   <div class="summary-line"><p role="status" id="coverage">${escape(reviewSummary(report))}</p>${filter}</div>
   ${incomplete ? '<p>Some checks could not finish. See review coverage below.</p>' : ''}
   ${outcomes.length ? `<details><summary>Review coverage</summary><ul>${outcomes.map(item => `<li>${escape(item.file || 'Source')} · ${escape(item.reason)}</li>`).join('')}</ul></details>` : ''}

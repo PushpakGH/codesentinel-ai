@@ -4,12 +4,11 @@
  */
 
 const vscode = require('vscode');
-const { exec } = require('child_process');
-const { promisify } = require('util');
+const { git } = require('../review/gitReview');
 const { logger } = require('../utils/logger');
 const path = require('path');
 
-const execAsync = promisify(exec);
+const stagedDiff = ['diff', '--cached', '--no-ext-diff', '--no-textconv'];
 
 class GitService {
   constructor() {
@@ -66,20 +65,11 @@ class GitService {
    * Get staged changes diff
    * @returns {Promise<string>}
    */
-  async getStagedDiff() {
+  async getStagedDiff(repo) {
     try {
-      const repo = await this.getRepository();
       const workspaceRoot = repo.rootUri.fsPath;
 
-      // Get staged changes using git command
-      const { stdout, stderr } = await execAsync('git diff --cached', {
-        cwd: workspaceRoot,
-        maxBuffer: 1024 * 1024 * 10 // 10MB buffer
-      });
-
-      if (stderr) {
-        logger.warn('Git diff stderr:', stderr);
-      }
+      const stdout = await git(workspaceRoot, stagedDiff, undefined, 1024 * 1024 * 10);
 
       if (!stdout || stdout.trim().length === 0) {
         throw new Error('No staged changes found. Stage files with "git add" first.');
@@ -99,19 +89,15 @@ class GitService {
    * Get list of staged files
    * @returns {Promise<string[]>}
    */
-  async getStagedFiles() {
+  async getStagedFiles(repo) {
     try {
-      const repo = await this.getRepository();
       const workspaceRoot = repo.rootUri.fsPath;
 
-      const { stdout } = await execAsync('git diff --cached --name-only', {
-        cwd: workspaceRoot
-      });
-
-      return stdout.trim().split('\n').filter(f => f.length > 0);
+      const stdout = await git(workspaceRoot, [...stagedDiff, '--name-only', '-z']);
+      return stdout.split('\0').filter(Boolean);
     } catch (error) {
       logger.error('Failed to get staged files:', error);
-      return [];
+      throw error;
     }
   }
 
@@ -119,18 +105,13 @@ class GitService {
    * Set commit message in SCM input box
    * @param {string} message - Commit message to set
    */
-  async setCommitMessage(message) {
-    try {
-      const repo = await this.getRepository();
-      
-      // Set the input box value
-      repo.inputBox.value = message;
-      
-      logger.info('Commit message set in SCM input box');
-    } catch (error) {
-      logger.error('Failed to set commit message:', error);
-      throw new Error(`Failed to prefill commit message: ${error.message}`);
+  async setCommitMessage(message, { repo, draft, diff, token }) {
+    const current = await this.getStagedDiff(repo);
+    if (current !== diff || repo.inputBox.value !== draft || token?.isCancellationRequested ||
+        !vscode.workspace.isTrusted || !(this.gitExtension?.repositories || []).includes(repo)) {
+      throw new Error('The repository or draft changed, or generation was cancelled. Your commit message was preserved.');
     }
+    repo.inputBox.value = message;
   }
 
   /**
@@ -201,18 +182,6 @@ class GitService {
     return mostCommon || '';
   }
 
-  /**
-   * Check if Git is initialized in workspace
-   * @returns {Promise<boolean>}
-   */
-  async isGitRepository() {
-    try {
-      await this.getRepository();
-      return true;
-    } catch {
-      return false;
-    }
-  }
 }
 
 // Export singleton
