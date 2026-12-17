@@ -20,7 +20,7 @@ Last updated 17 December 2026. Start here in a new chat. The repository is a VS 
 | Project command and VS Code approval | `src/commands/projectGenerator.js`, `src/builder/vscodeBuilder.js`, `src/builder/vscodeContext.js` |
 | Repo retrieval, planning, constraints | `src/builder/repositoryContext.js`, `projectSpec.js`, `blueprintContext.js` |
 | Registry and design | `src/registry/designBlocks.js`, `catalog.js`, `src/builder/componentContext.js`, `designReview.js`, `designPlan.js`, `designPreview.js` |
-| Template output and verification | `src/builder/templateFiles.js`, `templates/`, `buildProject.js`, `buildRepair.js`, `buildReport.js`, `runNpm.js`, `checkStartup.js`, `checkPersistence.js` |
+| Template output and verification | `src/builder/templateFiles.js`, `templates/`, `buildProject.js`, `buildRepair.js`, `buildReport.js`, `runNpm.js`, `checkStartup.js`, `checkPersistence.js`, `checkVisual.js` |
 | MCP | `src/mcp/toolCatalog.js`, `toolHandlers.js`, `resourceHandlers.js`, `server.js` |
 | Review, chat and providers | `src/review/`, `src/chat/`, `src/services/aiClient.js`, `providerConfig.js`, `compatibleChat.js` |
 
@@ -42,15 +42,24 @@ Generated `docs/blueprint.md` lists access by actor and `docs/openapi.json` docu
 
 ## Registry context and SDK decision
 
-Use MCP `search_components` with `builder_only: true`, then `get_component_context` for the exact name, placement contract and example. The four selectable adapters are daisyUI Cards and Steps, Base UI Tabs and a shadcn-style accordion built with Radix. Private accounts automatically use [Base UI Field](https://base-ui.com/react/components/field). Upstream references, bundled source files and selectable blueprint components have different installation paths. Verify the scaffold evidence in `docs/build-report.json` for actual generated files, routes and pinned packages.
+Use MCP `search_components` with `builder_only: true`, then `get_component_context` for the exact name, placement contract and example. The four selectable section adapters are daisyUI Cards and Steps, Base UI Tabs and a shadcn-style accordion built with Radix. Private accounts automatically use [Base UI Field](https://base-ui.com/react/components/field). Upstream references, bundled source files and selectable blueprint components have different installation paths. Verify the scaffold evidence in `docs/build-report.json` for actual generated files, routes and pinned packages.
+
+Compositions can also combine four nested registry adapters. Search with `slot: "node"`. The placement field is `node.component` within a composition's nodes or group children. A titled group supports [Base UI Accordion](https://base-ui.com/react/components/accordion), a disclosure supports [Base UI Popover](https://base-ui.com/react/components/popover), copy supports [daisyUI Alert](https://daisyui.com/components/alert/) and counts support [daisyUI Stat](https://daisyui.com/components/stat/). Counts use the same scoped records API. The host validates kind, collection, route, depth and an 18-node limit before writing any React modules. Design Review can switch a nested block between built-in and library rendering. Try “MERN studio for clients and projects with private user accounts, live counts, an expandable checklist, a callout and contextual help” in local mode.
 
 Planning and design revisions rank by request, route vocabulary, layout and approved repository libraries. Send two options per eligible slot plus retained or explicitly requested IDs. Provider schema enums follow the shortlist. Exact server validation, user approval and locked package checks remain authoritative even for providers without structured output. This is keyword ranking and checked-in metadata. It cannot synthesize arbitrary components or use every catalog item.
 
 The [shadcn registry format](https://ui.shadcn.com/docs/registry/registry-item-json) separates files and dependencies. Its [MCP server](https://ui.shadcn.com/docs/mcp) supports discovery. [json-render catalogs](https://json-render.dev/docs/catalog) constrain the vocabulary for generated UI. Those patterns fit the existing source generator. [AI SDK UI](https://ai-sdk.dev/docs/ai-sdk-ui/generative-user-interfaces) targets interactive model-driven surfaces. Revisit it for streamed chat tools if needed. The generated app runs without a model SDK, external registry download during planning, or model credentials.
 
+## Browser checks and repair
+
+Choose **Build and Check UI + MongoDB** for database apps or **Build and Check UI** for static websites. Browser checks require dependency installation and a local Chrome, Edge or Playwright Chromium binary. The extension uses pinned `playwright-core` and never installs a browser. Full-stack checks require local `mongod`. Only temporary records and the throwaway owner's session reach the browser. UI checks are opt-in at approval, including for MCP requests.
+
+The builder visits each approved route at 390, 768 and 1440 pixels, expands visible registry groups and checks runtime errors, overflow and collapsed text. It saves captures up to 3200 pixels tall in `docs/visual`. Only known sizing targets qualify for one local CSS correction. The stylesheet must still match its SHA-256 digest. A repair rebuilds production output, restarts the app and repeats the selected checks. The report retains the first failure, before images, repair targets and final results. Other failures block publication of the staged folder. A skipped browser check is explicit. This check does not score aesthetics or exercise every hidden state. The separate composition smoke test operates tabs, overlays, linked forms and keyboard navigation.
+
 ## Verification on 17 December 2026
 
-- The working tree passed 116 Jest tests in 14 suites and the incremental TypeScript check. ESLint reported 29 warnings and no errors. VSCE reported a large file count and a Node deprecation warning.
+- The working tree passed 129 Jest tests in 15 suites and the incremental TypeScript check. ESLint reported 29 warnings and no errors. VSCE reported a large file count and a Node deprecation warning.
+- Folio Studio used a local plan, four repository-derived contracts and an automated design approval. Chrome saved a client, project, milestone and proof and re-read the linked proof after restart. The fault fixture reproduced an oversized mobile control and a notice heading wrapping one character per line. One CSS repair and a rebuild passed all 24 route/width checks. A separate clean run passed without fault injection. Vite and Next.js visual checks also passed. No model requests were made.
 - Two independent Chrome contexts per generated MERN and Next.js app registered users, created separate linked records and checked owner isolation in both directions. Tests covered direct IDs, list and count isolation, invalid foreign relations, forged owner fields, restart, logout, expired sessions, the five library adapters and keyboard use. No provider was called.
 - The browser suite passed with React + Vite, Next.js inventory, MERN inventory, MERN check-in and Fieldwork Studio. The studio test removed the Express handler import before compilation. The first typecheck failed, the local repair restored the missing named import and the next typecheck passed. Contract tests, production build, startup and isolated MongoDB persistence passed.
 - Chrome created a linked client, project and milestone. The test read the milestone after restarting the API and verified the saved relationship, approval flag and date. Narrow records panels now render labeled rows and sort controls. The mobile test exercised numeric ordering and edit cancellation. Screenshots were inspected at phone, tablet and desktop widths.
@@ -74,6 +83,8 @@ $env:BUILDER_PLAYWRIGHT = (Resolve-Path 'node_modules/.cache/codesentinel-tools/
 $env:BUILDER_CHROMIUM = 'C:/Program Files/Google/Chrome/Application/chrome.exe'
 npm run test:builder:smoke
 npm run test:builder:smoke -- --accounts
+npm run test:builder:smoke -- --composition
+npm run test:builder:smoke -- --composition --clean-layout
 ```
 
 Set `BUILDER_TEST_EVIDENCE` to a new empty output directory for screenshots and a source copy of the tested studio. The VS Code host test lives in `tests/vscodeExtensionSmoke.cjs`. A machine-local launcher may be available in `node_modules/.cache/codesentinel-tools/run-harness-vsix-smoke.ps1`. Inspect it before use. Set `CODESENTINEL_VERIFY_MONGO=1` for its optional isolated persistence test and verify its result file. The launcher is outside version control.
@@ -83,7 +94,7 @@ Set `BUILDER_TEST_EVIDENCE` to a new empty output directory for screenshots and 
 1. **Account lifecycle.** Keep private workspaces isolated by default. Define invitation and recovery policies before adding email or team identity. Add multi-tab session-switch tests and per-deployment limits before exposing a generated app publicly.
 2. **Context fidelity.** Support more real application schemas through explicit adapters. Show exclusions, conflicting model names and relationship ambiguity. Preserve approval and the context size budget. Extend incremental indexing only after measuring large-workspace latency.
 3. **Repair coverage.** Extend only with reproducible failing fixtures, deterministic validation and explicit limits. Any future model-generated patch needs a diff, user approval, a request budget, a fresh source hash and full verification. Keep arbitrary shell commands, test suppression and unapproved dependency changes out of the repair path.
-4. **Design quality.** Extend browser layout checks to more generated routes, themes, long text and keyboard flows. They currently run in the development suite. Make visual checks available during individual builds as an optional local step with a clear skipped state. Grow the set of tested registry adapters and validate emitted imports and interactions.
+4. **Design quality.** Add coverage for inactive tab panels, opened overlays, contrast, zoom and long translated content in individual builds. Expand supported node types through tested registry contracts. Keep the isolated browser checks optional and report skipped checks explicitly.
 5. **Packaging and maintainability.** Resolve the remaining lint warnings, isolate the local chat and CI work after review, measure activation time and bundle size, and remove obsolete code only with a packaged VS Code smoke test. Keep templates, locks and required runtime assets inside the VSIX.
 
 The original [audit and plan](engineering/project-builder-improvement-plan.md) is historical context. Use the current implementation and tests as the source of truth.

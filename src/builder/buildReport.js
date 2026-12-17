@@ -11,10 +11,10 @@ function createBuildReport() {
   let plan;
 
   return {
-    approved(spec, source, planning, testMongo, repository) {
+    approved(spec, source, planning, testMongo, repository, visual = false) {
       plan = { source, access: spec.access, blueprintSha256: createHash('sha256').update(JSON.stringify(spec)).digest('hex'), planning,
         ...(repository ? { repository: { matchedFiles: repository.matches.length, suggestedCollections: repository.entities.length } } : {}),
-        ...(spec.entities.length ? { testMongo } : {}) };
+        visual, ...(spec.entities.length ? { testMongo } : {}) };
     },
     async run(check, operation) {
       const time = Date.now();
@@ -24,7 +24,8 @@ function createBuildReport() {
         return result;
       } catch (error) {
         const diagnosis = diagnose(check, error);
-        checks.push({ check, status: 'failed', durationMs: Date.now() - time, ...(diagnosis ? { diagnosis } : {}) });
+        checks.push({ check, status: 'failed', durationMs: Date.now() - time, ...(diagnosis ? { diagnosis } : {}),
+          ...(check === 'visual verification' && error.layout ? { evidence: error.layout } : {}) });
         throw error;
       }
     },

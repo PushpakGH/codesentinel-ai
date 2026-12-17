@@ -13,6 +13,7 @@ const actions = {
   'test:contract': 'Review the collection and route contracts. Tests are never changed by repair.',
   build: 'Review production bundling errors and dependency compatibility.',
   'server startup': 'Check the local server, port availability and generated routes.',
+  'visual verification': 'Check Chrome or Edge availability, route failures and reported overflow. Only known component sizing issues qualify for a single CSS repair.',
   'MongoDB persistence': 'Check that local mongod is available and inspect the record and relationship checks.'
 };
 

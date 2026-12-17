@@ -49,6 +49,21 @@ test('switches a grid to Base UI Tabs before approving a full-stack test', async
   expect(panel.webview.html).toContain('class="registry-tab-list"');
 });
 
+test('changes only a nested renderer before approving a visual check', async () => {
+  const { spec } = await planProject({ prompt: 'MERN clients and projects with an expandable checklist and contextual help' });
+  const group = draft => draft.pages[0].sections.find(item => item.type === 'composition').nodes[0];
+  const panel = { webview: {}, onDidDispose: () => ({ dispose() {} }), dispose() {} };
+  window.createWebviewPanel.mockReturnValueOnce(panel);
+  window.showQuickPick.mockImplementationOnce(async items => items.find(item => item.node?.kind === 'disclosure'));
+  window.showQuickPick.mockImplementationOnce(async items => items.find(item => item.label === 'Use built-in rendering'));
+  window.showQuickPick.mockImplementationOnce(async items => items.find(item => item.id === 'visual'));
+  const chosen = await editDesign(spec, { signal: new AbortController().signal, mongo: true, visual: true });
+  expect(chosen.visual).toBe(true);
+  expect(group(chosen.spec).component).toBe('base-ui-accordion');
+  expect(group(chosen.spec).children[0].component).toBeUndefined();
+  expect(group(spec).children[0].component).toBe('base-ui-popover');
+});
+
 test('AI design revision can change components and colors while keeping pages and records fixed', async () => {
   const spec = await getPlan();
   const proposal = jest.fn(async input => {

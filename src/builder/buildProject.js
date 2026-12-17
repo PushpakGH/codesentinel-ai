@@ -9,6 +9,7 @@ const { checkPersistence } = require('./checkPersistence');
 const { createBuildReport, reportPath } = require('./buildReport');
 const { reviewWorkspace } = require('../review/workspaceReview');
 const { proposeRepair } = require('./buildRepair');
+const { verifyRuntime } = require('./checkVisual');
 
 const active = new Set();
 
@@ -52,7 +53,7 @@ async function checkGeneratedSources(stage, files, signal) {
 /**
  * @typedef {ReturnType<typeof restoreSpec>} Blueprint
  * @typedef {{spec: Blueprint, source: string, planning: {requests: number, outcome?: string}, notice?: string}} Plan
- * @typedef {boolean | {spec: Blueprint, testMongo?: boolean}} Approval
+ * @typedef {boolean | {spec: Blueprint, testMongo?: boolean, visual?: boolean}} Approval
  * @typedef {{projectPath: string, install?: boolean, savedSpec?: unknown, prompt?: string, access?: 'private'|'local',
  *   repository?: Awaited<ReturnType<typeof import('./repositoryContext').repositoryContext>>['context'],
  *   choice?: 'auto'|'mern'|'vite-react'|'nextjs', planner?: 'template'|'ai'|'ai-repair'}} BuildRequest
@@ -98,8 +99,9 @@ async function buildProject(request, { signal, onProgress = () => {}, approve, p
       const source = approval.spec === plan.spec ? plan.source : 'edited';
       plan = { ...plan, spec: validateSpec(approval.spec, plan.spec, plan.spec.stack), source };
     }
-    const testMongo = Boolean(plan.spec.entities.length && request.install !== false && typeof approval === 'object' && approval.testMongo === true);
-    report.approved(plan.spec, plan.source, plan.planning, testMongo, request.savedSpec ? undefined : request.repository);
+    const visual = request.install !== false && typeof approval === 'object' && approval.visual === true;
+    const testMongo = Boolean(plan.spec.entities.length && request.install !== false && typeof approval === 'object' && (approval.testMongo === true || visual));
+    report.approved(plan.spec, plan.source, plan.planning, testMongo, request.savedSpec ? undefined : request.repository, visual);
     checkpoint = { spec: plan.spec, projectPath: destination, templateVersion: SPEC_VERSION };
     await save('in-progress');
     signal?.throwIfAborted();
@@ -143,14 +145,8 @@ async function buildProject(request, { signal, onProgress = () => {}, approve, p
         report.skipped(check, 'Install and verification were disabled.');
       }
     }
-    if (plan.spec.entities.length) {
-      if (testMongo) {
-        onProgress('Testing records across an API restart with isolated MongoDB', 0);
-        await report.run('MongoDB persistence', () => persistence(stage, plan.spec, signal));
-      } else {
-        report.skipped('MongoDB persistence', verified ? 'Isolated MongoDB testing was not selected.' : 'Install and verification were disabled.');
-      }
-    }
+    await verifyRuntime({ root: stage, spec: plan.spec, signal, verified, testMongo, visual, report,
+      onProgress, files, startup, persistence });
     signal?.throwIfAborted();
     const status = verified ? 'verified' : 'prepared';
     const evidence = report.snapshot(status);
@@ -169,7 +165,7 @@ async function buildProject(request, { signal, onProgress = () => {}, approve, p
       database: plan.spec.entities.length ? 'mongodb' : null, planSource: plan.source, notice: plan.notice,
       report: evidence, reportPath,
       validation: { success: verified, checks: evidence.checks.filter(step => step.status === 'passed' &&
-        ['npm ci', 'typecheck', 'test:contract', 'build', 'server startup', 'MongoDB persistence'].includes(step.check)).map(step => step.check) },
+        ['npm ci', 'typecheck', 'test:contract', 'build', 'server startup', 'MongoDB persistence', 'visual verification'].includes(step.check)).map(step => step.check) },
       nextSteps: [...(verified ? [] : ['npm ci --ignore-scripts']), ...(plan.spec.entities.length ? ['Start MongoDB or set MONGODB_URI in .env'] : []), 'npm run dev'] };
   } catch (error) {
     const status = signal?.aborted ? 'cancelled' : 'failed';

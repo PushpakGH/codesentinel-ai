@@ -13,7 +13,7 @@ export function BaseTabs({ section, renderNode }: RegistrySectionProps) {
     </Tabs.List>
     {section.nodes.map((node, index) =>
       <Tabs.Panel key={index} value={String(index)} className="registry-panel">
-        {renderNode(node.kind === 'group' ? { ...node, title: undefined } : node)}
+        {renderNode(node.kind === 'group' && !node.component ? { ...node, title: undefined } : node)}
       </Tabs.Panel>
     )}
   </Tabs.Root>;

@@ -11,7 +11,16 @@ function describeBlueprint(spec) {
     ...(spec.design.rationale ? [markdown(spec.design.rationale)] : []), '', '## Routes', ''];
   for (const page of spec.pages) {
     lines.push(`- \`${page.route}\` — ${markdown(page.heading)} (\`${page.hero}\`)`);
-    for (const section of page.sections) lines.push(`  - ${markdown(section.heading)} (\`${section.component}\`${section.columns ? `, ${section.columns} columns` : ''})`);
+    for (const section of page.sections) {
+      lines.push(`  - ${markdown(section.heading)} (\`${section.component}\`${section.columns ? `, ${section.columns} columns` : ''})`);
+      const describeNodes = (nodes, indent) => {
+        for (const node of nodes) {
+          if (node.component) lines.push(`${indent}- ${markdown(node.title)} (\`${node.component}\`)`);
+          if (node.children) describeNodes(node.children, node.component ? indent + '  ' : indent);
+        }
+      };
+      if (section.nodes) describeNodes(section.nodes, '    ');
+    }
     if (page.action) lines.push(`  - ${markdown(page.action.label)} links to \`${page.action.route}\``);
   }
   for (const entity of spec.entities) lines.push(`- \`/${entity.slug}\` — ${markdown(entity.label)} management (${entity.view})`);

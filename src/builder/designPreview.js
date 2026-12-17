@@ -7,6 +7,10 @@ const escape = value => String(value ?? '').replace(/[&<>"']/g, character => ent
 function previewNode(node) {
   const treatment = `class="layout-block" data-treatment="${escape(node.treatment)}"`;
   const title = escape(node.title);
+  if (node.component === 'base-ui-accordion') return `<details ${treatment} open><summary>${title}</summary><div class="node-group">${node.children.map(previewNode).join('')}</div></details>`;
+  if (node.component === 'base-ui-popover') return `<details ${treatment}><summary class="node-help">${title}</summary><p>${escape(node.body)}</p></details>`;
+  if (node.component === 'daisyui-alert') return `<div ${treatment}><aside class="node-notice"><strong>${title}</strong><p>${escape(node.body)}</p></aside></div>`;
+  if (node.component === 'daisyui-stat') return `<div ${treatment}><span class="node-stat"><span>${title}</span><strong>—</strong></span></div>`;
   if (node.kind === 'group') return `<div ${treatment}>${title ? `<h3>${title}</h3>` : ''}
     <div class="node-group" data-columns="${escape(node.columns)}">${node.children.map(previewNode).join('')}</div></div>`;
   if (node.kind === 'disclosure') return `<details ${treatment}><summary>${title}</summary><p>${escape(node.body)}</p></details>`;
@@ -21,7 +25,7 @@ function previewSection(section, collections) {
   if (section.component === 'base-ui-tabs') {
     const tabs = section.nodes.map((node, index) => `<span class="registry-tab"${index === 0 ? ' data-active' : ''}>${escape(node.title || `Panel ${index + 1}`)}</span>`);
     const first = section.nodes[0];
-    body = `<div class="registry-tab-list">${tabs.join('')}</div><div class="registry-panel">${previewNode(first.kind === 'group' ? { ...first, title: undefined } : first)}</div>`;
+    body = `<div class="registry-tab-list">${tabs.join('')}</div><div class="registry-panel">${previewNode(first.kind === 'group' && !first.component ? { ...first, title: undefined } : first)}</div>`;
   } else if (section.component === 'daisyui-card') {
     body = `<ul class="registry-cards">${items.map(item => `<li class="card panel"><h3>${escape(item.title)}</h3><p>${escape(item.body)}</p></li>`).join('')}</ul>`;
   } else if (section.component === 'daisyui-steps') {

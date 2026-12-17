@@ -6,7 +6,7 @@ const { renderDesignPreview } = require('./designPreview');
 const { normalizeDesign } = require('./designPlan');
 const { validateSpec, proposeWithConfiguredProvider } = require('./projectSpec');
 const { blocks, palettes, fontChoices, spacingChoices, radiusChoices, navigationChoices,
-  motionChoices, searchDesignBlocks, supportsColumns } = require('../registry/designBlocks');
+  motionChoices, searchDesignBlocks, supportsColumns, nodeAdapters, compositionNodes } = require('../registry/designBlocks');
 
 const { componentContext } = require('./componentContext');
 
@@ -20,8 +20,8 @@ const designChoices = [
 ];
 
 async function reviseDesign(spec, feedback, signal, propose = proposeWithConfiguredProvider) {
-  const { designCatalog, routeMatches } = componentContext(spec, feedback);
-  const context = JSON.stringify({ feedback, design: spec.design, catalog: designCatalog, routeMatches,
+  const { designCatalog, nodeCatalog, routeMatches } = componentContext(spec, feedback);
+  const context = JSON.stringify({ feedback, design: spec.design, catalog: designCatalog, nodeCatalog, routeMatches,
     pages: spec.pages.map(({ route, heading, hero, eyebrow, sections }) => ({ route, heading, hero, eyebrow, sections })),
     collections: spec.entities.map(({ slug, label }) => ({ slug, label })) });
   const raw = await propose(context, { signal, maxTokens: 3200, stream: false, temperature: 0.35,
@@ -42,7 +42,7 @@ async function reviseDesign(spec, feedback, signal, propose = proposeWithConfigu
   return validateSpec({ ...spec, design: { ...spec.design, ...revision.design }, pages }, spec, spec.stack);
 }
 
-async function editDesign(initial, { signal, canRevise, mongo = false }) {
+async function editDesign(initial, { signal, canRevise, mongo = false, visual = false }) {
   let draft = structuredClone(initial);
   let route = '/';
   const stylesheet = await fs.readFile(path.join(__dirname, 'templates', 'shared', 'site.css.template'), 'utf8');
@@ -67,6 +67,8 @@ async function editDesign(initial, { signal, canRevise, mongo = false }) {
       const page = draft.pages.find(item => item.route === route);
       const entity = draft.entities.find(item => `/${item.slug}` === route);
       const items = [{ label: 'Build with this design', id: 'build' },
+        ...(visual ? [{ label: mongo ? 'Build and Check UI + MongoDB' : 'Build and Check UI', id: 'visual',
+          detail: 'Check routes in local Chrome or Edge, save screenshots and allow one sizing repair.' }] : []),
         ...(mongo ? [{ label: 'Build and Test MongoDB', id: 'testMongo', detail: 'Use a temporary local mongod and check records across an API restart.' }] : []),
         { label: 'Preview another page', id: 'page', description: route },
         ...designChoices.map(([id, label]) => ({ id, label, description: palettes[draft.design[id]]?.label || draft.design[id] })),
@@ -76,6 +78,11 @@ async function editDesign(initial, { signal, canRevise, mongo = false }) {
         items.push({ label: 'Hero component', id: 'hero', description: blocks[page.hero].label });
         for (const [index, section] of page.sections.entries()) {
           items.push({ label: section.heading, id: 'section', index, description: blocks[section.component].label });
+          for (const node of compositionNodes(section.nodes)) {
+            if (!node.title || !Object.values(nodeAdapters).some(item => item.kind === node.kind)) continue;
+            items.push({ label: '  ' + node.title, id: 'node', node, description: nodeAdapters[node.component]?.label || node.kind,
+              detail: section.heading + ' · Change this block only' });
+          }
           if (supportsColumns(section.component)) items.push({ label: `Columns for ${section.heading}`, id: 'columns', index,
             description: section.columns ? String(section.columns) : 'Automatic' });
         }
@@ -84,6 +91,7 @@ async function editDesign(initial, { signal, canRevise, mongo = false }) {
       const picked = await pick(items, 'Review and customize the project design');
       if (!picked || cancellation.token.isCancellationRequested) return false;
       if (picked.id === 'build') return JSON.stringify(draft) === JSON.stringify(initial) ? true : { spec: draft };
+      if (picked.id === 'visual') return { spec: draft, visual: true };
       if (picked.id === 'testMongo') return { spec: JSON.stringify(draft) === JSON.stringify(initial) ? initial : draft, testMongo: true };
 
       if (picked.id === 'page') {
@@ -100,6 +108,13 @@ async function editDesign(initial, { signal, canRevise, mongo = false }) {
           section.component = result.id;
           if (!supportsColumns(result.id)) delete section.columns;
         }
+      } else if (picked.id === 'node') {
+        const options = searchDesignBlocks('', { slot: 'node' }).filter(item => item.kind === picked.node.kind);
+        const result = await pick([{ label: 'Use built-in rendering' }, ...options.map(item => ({
+          label: item.label, id: item.name, detail: item.description
+        }))], 'Choose a component for ' + picked.node.title);
+        if (result?.id) picked.node.component = result.id;
+        else if (result) delete picked.node.component;
       } else if (picked.id === 'columns') {
         const result = await pick(['Automatic', '2', '3', '4'], 'Section columns on larger screens');
         if (result === 'Automatic') delete page.sections[picked.index].columns;

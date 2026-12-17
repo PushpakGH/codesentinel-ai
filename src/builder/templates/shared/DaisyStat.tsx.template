@@ -1,0 +1,11 @@
+import 'daisyui/components/stat.css';
+import type { RegistryNodeProps } from './RegistrySections';
+
+export function DaisyStat({ node, count }: RegistryNodeProps) {
+  if (node.kind !== 'count') return null;
+  return <a className="stat node-stat" href={'/' + node.collection}>
+    <span className="stat-title">{node.title}</span>
+    <strong className="stat-value">{count === null ? '—' : count ?? '…'}</strong>
+    <span className="stat-desc">{count === null ? 'Count unavailable' : 'View records'} <span aria-hidden="true">→</span></span>
+  </a>;
+}

@@ -44,6 +44,16 @@ test('MCP registry search awaits results and prioritizes exact bundled component
   expect(result.top_matches.length).toBeGreaterThan(1);
 });
 
+test('MCP gives nested components their own target and data constraints', async () => {
+  const events = new EventEmitter();
+  const search = await handleToolCall('search_components', { query: 'stat', slot: 'node', builder_only: true }, events);
+  expect(search.top_matches[0]).toMatchObject({ blueprintId: 'daisyui-stat',
+    contract: { target: 'node.component', kind: 'count', requires: { database: true } } });
+  const details = await handleToolCall('get_component_context', { registry: 'base-ui', components: ['accordion', 'popover'] }, events);
+  expect(details.components[0].example.children[0].kind).toBe('link');
+  expect(details.components[1].example).toMatchObject({ component: 'base-ui-popover', kind: 'disclosure' });
+});
+
 test('MCP publishes blueprint resources and can build the exact reviewed version', async () => {
   const events = new EventEmitter();
   const concepts = await handleResourceRead('codesentinel://builder/design-patterns');

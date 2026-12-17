@@ -1,4 +1,4 @@
-const { blocks, adapters, palettes, fontChoices, spacingChoices, radiusChoices, navigationChoices, motionChoices,
+const { blocks, adapters, nodeAdapters, palettes, fontChoices, spacingChoices, radiusChoices, navigationChoices, motionChoices,
   searchDesignReferences } = require('../registry/designBlocks');
 
 const layouts = {
@@ -23,6 +23,12 @@ function componentExample(id, collection = 'projects') {
   if (!Object.hasOwn(adapters, id)) return undefined;
   const block = adapters[id];
   if (block.requires) return { ...block.requires };
+  if (block.kind) {
+    const example = { kind: block.kind, component: id };
+    if (block.kind === 'count') return { ...example, collection, title: 'Active records' };
+    if (block.kind === 'group') return { ...example, title: 'Navigation', children: [{ kind: 'link', route: '/', title: 'Overview' }] };
+    return { ...example, title: 'Keyboard navigation', body: 'Use Tab to move between controls.' };
+  }
   if (block.slot === 'hero') return { hero: id };
   if (block.slot === 'composition') return {
     type: 'composition', component: id, heading: 'Plan your visit', nodes: [
@@ -71,6 +77,7 @@ const options = values => ({ type: 'string', enum: values });
 const integer = { type: 'integer', minimum: 2, maximum: 4 };
 const content = object({ title: string, body: string });
 const layoutNode = depth => object({
+  component: choice(nodeAdapters),
   kind: options(depth ? ['group', 'copy', 'link', 'disclosure', 'count'] : ['copy', 'link', 'disclosure', 'count']),
   title: string, body: string, route: string, collection: string, treatment: options(['plain', 'panel', 'accent']),
   ...(depth ? { columns: integer, children: array(layoutNode(depth - 1)) } : {})
@@ -101,13 +108,14 @@ const designGuidance = {
 const resources = {
   'codesentinel://builder/design-patterns': { name: 'Builder design patterns', layouts, sections, external, designGuidance },
   'codesentinel://builder/component-catalog': { name: 'Build-ready component catalog', blocks, palettes, schema: designSchema,
-    automatic: Object.fromEntries(Object.entries(adapters).filter(([, block]) => block.requires)),
+    nodeAdapters, automatic: Object.fromEntries(Object.entries(adapters).filter(([, block]) => block.requires)),
     references: external, upstreamComponents: searchDesignReferences('') },
   'codesentinel://builder/harness': { name: 'Builder harness and verification',
     planning: { local: 0, ai: 1, 'ai-repair': 'Up to two requests when the first returned plan needs correction' },
     tools: ['plan_project', 'search_components', 'get_component_context', 'generate_project'],
     workflow: ['Select a stack and plan', 'Check pages, data dependencies and component fit', 'Review design and approve', 'Stage files and check dependency pins', 'Verify contracts, production build and direct routes', 'Optionally test MongoDB across an API restart', 'Save the local project and report'],
     persistence: 'Choose Build and Test MongoDB in VS Code to run a temporary local mongod. The regular build skips persistence testing.',
+    visual: 'Choose Build and Check UI at approval to check 390, 768 and 1440 px in a local browser. Database apps require isolated mongod. Known sizing defects allow one CSS repair and rebuild. Inspect docs/visual and the report.',
     evidence: 'Read docs/build-report.json or the active project build-report resource. Skipped checks are explicit.' },
   'codesentinel://builder/sdlc': { name: 'Builder SDLC and release checks', ...guidance, fieldExamples }
 };

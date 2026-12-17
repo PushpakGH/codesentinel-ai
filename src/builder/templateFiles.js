@@ -18,7 +18,12 @@ function writeRegistryIndex(components) {
     'export type RegistrySectionProps = { section: Section; renderNode: (node: LayoutNode) => ReactNode };',
     '',
     'export const registrySections: Readonly<Record<string, ComponentType<RegistrySectionProps> | undefined>> = {',
-    ...components.map(([id, block]) => `  ${JSON.stringify(id)}: ${block.entry},`),
+    ...components.filter(([, block]) => !block.kind).map(([id, block]) => `  ${JSON.stringify(id)}: ${block.entry},`),
+    '};',
+    '',
+    'export type RegistryNodeProps = { node: LayoutNode; children?: ReactNode; count?: number | null };',
+    'export const registryNodes: Readonly<Record<string, ComponentType<RegistryNodeProps> | undefined>> = {',
+    ...components.filter(([, block]) => block.kind).map(([id, block]) => `  ${JSON.stringify(id)}: ${block.entry},`),
     '};',
     ''
   ];

@@ -294,7 +294,7 @@ async function exerciseStudio(browser, fixture, mongoUri, root) {
 }
 
 async function main() {
-  const { chromium } = require(process.env.BUILDER_PLAYWRIGHT || 'playwright');
+  const { chromium } = require(process.env.BUILDER_PLAYWRIGHT || 'playwright-core');
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'codesentinel-smoke-'));
   console.log(`Fixture root: ${root}`);
   let browser;
@@ -310,6 +310,11 @@ async function main() {
         client.once('error', reject);
       }), mongo);
       uri = `mongodb://127.0.0.1:${port}`;
+    }
+    if (process.argv.includes('--composition')) {
+      browser = await chromium.launch(process.env.BUILDER_CHROMIUM ? { executablePath: process.env.BUILDER_CHROMIUM } : { channel: 'chrome' });
+      await require('./smokeComposition.cjs')({ root, browser, uri, startApp, stop, freePort });
+      return;
     }
     if (process.argv.includes('--accounts')) {
       browser = await chromium.launch({ executablePath: process.env.BUILDER_CHROMIUM || undefined });

@@ -4,7 +4,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { Account } from './Account';
 import { project, type LayoutNode, type Section } from './model';
 import Records, { request } from './Records';
-import { registrySections } from './RegistrySections';
+import { registrySections, registryNodes } from './RegistrySections';
 
 function Metrics({ section }: { section: Extract<Section, { type: 'metrics' }> }) {
   const [counts, setCounts] = useState<Record<string, number>>({});
@@ -32,7 +32,9 @@ function Metrics({ section }: { section: Extract<Section, { type: 'metrics' }> }
   </section>;
 }
 
-function CollectionCount({ label, slug }: { label: string; slug: string }) {
+function CollectionCount({ node }: { node: Extract<LayoutNode, { kind: 'count' }> }) {
+  const { title: label, collection: slug } = node;
+  const Adapter = node.component && registryNodes[node.component];
   const [count, setCount] = useState<number | null>();
   useEffect(() => {
     const controller = new AbortController();
@@ -40,6 +42,7 @@ function CollectionCount({ label, slug }: { label: string; slug: string }) {
       .then(value => setCount(value.count), () => { if (!controller.signal.aborted) setCount(null); });
     return () => controller.abort();
   }, [slug]);
+  if (Adapter) return <Adapter node={node} count={count} />;
   return <a className="metric" href={`/${slug}`}>
     <strong>{count === null ? '—' : count ?? '…'}</strong><span>{label}</span>
     {count === null && <small>Count unavailable</small>}
@@ -47,16 +50,21 @@ function CollectionCount({ label, slug }: { label: string; slug: string }) {
 }
 
 function CompositionNode({ node }: { node: LayoutNode }) {
+  const Adapter = node.component && registryNodes[node.component];
+  const children = node.kind === 'group' && <div className="node-group" data-columns={node.columns}>
+    {node.children.map((child, index) => <CompositionNode key={index} node={child} />)}
+  </div>;
+  if (Adapter || node.kind === 'count') return <div className="layout-block" data-treatment={node.treatment} data-node={node.component}>
+    {node.kind === 'count' ? <CollectionCount node={node} /> : Adapter && <Adapter node={node}>{children}</Adapter>}
+  </div>;
   if (node.kind === 'group') return <div className="layout-block" data-treatment={node.treatment}>
-    {node.title && <h3>{node.title}</h3>}
-    <div className="node-group" data-columns={node.columns}>{node.children.map((child, index) => <CompositionNode key={index} node={child} />)}</div>
+    {node.title && <h3>{node.title}</h3>}{children}
   </div>;
   if (node.kind === 'disclosure') return <details className="layout-block" data-treatment={node.treatment}>
     <summary>{node.title}</summary><p>{node.body}</p>
   </details>;
   return <div className="layout-block" data-treatment={node.treatment}>
     {node.kind === 'link' ? <a className="button" href={node.route}>{node.title}</a> :
-      node.kind === 'count' ? <CollectionCount label={node.title} slug={node.collection} /> :
         <><h3>{node.title}</h3><p>{node.body}</p></>}
   </div>;
 }

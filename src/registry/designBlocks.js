@@ -48,8 +48,49 @@ const palettes = {
   graphite: { label: 'Graphite', canvas: '#151716', panel: '#222624', ink: '#f8f8f1', muted: '#c4cbc3', accent: '#e3ec8a', line: '#4d5651', effect: '#779959', error: '#ffc1b8' }
 };
 
+// Node adapters render one part of a composition. The host owns all code, data and routes.
+const nodeAdapters = {
+  'base-ui-accordion': {
+    slot: 'node', kind: 'group', label: 'Base UI Accordion', registry: 'base-ui', upstreamName: 'accordion',
+    entry: 'BaseGroup', dependency: '@base-ui/react', license: 'MIT', url: 'https://base-ui.com/react/components/accordion',
+    description: 'Expand a titled group of related actions, help or record links.',
+    intents: ['collapsible group', 'expandable checklist', 'expandable guide', 'collapsible panel'],
+    tags: ['accordion', 'group', 'expand', 'collapsible', 'workflow']
+  },
+  'base-ui-popover': {
+    slot: 'node', kind: 'disclosure', label: 'Base UI Popover', registry: 'base-ui', upstreamName: 'popover',
+    entry: 'BaseHelp', dependency: '@base-ui/react', license: 'MIT', url: 'https://base-ui.com/react/components/popover',
+    description: 'Open contextual help beside its trigger without navigating away.',
+    intents: ['contextual help', 'popover', 'help popup'],
+    tags: ['popover', 'help', 'definition', 'contextual', 'hint']
+  },
+  'daisyui-alert': {
+    slot: 'node', kind: 'copy', label: 'daisyUI Alert', registry: 'daisyui', upstreamName: 'alert',
+    entry: 'DaisyNotice', dependency: 'daisyui', license: 'MIT', url: 'https://daisyui.com/components/alert/',
+    description: 'Highlight a short instruction or notice beside the task it applies to.',
+    intents: ['callout', 'onboarding notice', 'instruction banner'],
+    tags: ['notice', 'alert', 'instruction', 'callout']
+  },
+  'daisyui-stat': {
+    slot: 'node', kind: 'count', label: 'daisyUI Stat', registry: 'daisyui', upstreamName: 'stat',
+    entry: 'DaisyStat', dependency: 'daisyui', license: 'MIT', url: 'https://daisyui.com/components/stat/',
+    description: 'Show the live count of an approved collection and link to the records.',
+    intents: ['live stats', 'live counts', 'live statistics', 'kpi cards'],
+    tags: ['stat', 'stats', 'count', 'kpi', 'dashboard', 'totals']
+  }
+};
+
+function compositionNodes(nodes = []) {
+  return nodes.flatMap(node => [node, ...compositionNodes(node.children)]);
+}
+
+function pageComponents(page) {
+  return [page.hero, ...page.sections.flatMap(section =>
+    [section.component, ...compositionNodes(section.nodes).map(node => node.component)])].filter(Boolean);
+}
+
 // Feature adapters belong to generated routes. They cannot be inserted as page sections.
-const adapters = { ...blocks,
+const adapters = { ...blocks, ...nodeAdapters,
   'base-ui-field': {
     slot: 'account', label: 'Base UI Field', registry: 'base-ui', upstreamName: 'field', license: 'MIT',
     url: 'https://base-ui.com/react/components/field', entry: 'Account', dependency: '@base-ui/react',
@@ -64,7 +105,7 @@ function selectedLibraries(spec) {
   return Object.entries(adapters).flatMap(([id, block]) => {
     if (!block.entry) return [];
     const routes = block.requires ? (spec.access === block.requires.access ? block.routes : []) :
-      spec.pages.filter(page => page.sections.some(section => section.component === id)).map(page => page.route);
+      spec.pages.filter(page => pageComponents(page).includes(id)).map(page => page.route);
     return routes.length ? [{ id, block, routes }] : [];
   });
 }
@@ -101,6 +142,8 @@ function rank(query, entries, style) {
 
 function componentContract(id) {
   const block = adapters[id];
+  if (block.kind) return { target: 'node.component', kind: block.kind, type: 'composition',
+    ...(block.kind === 'count' ? { requires: { database: true } } : {}) };
   if (block.requires) return { automatic: true, requires: block.requires, routes: block.routes };
   if (block.slot === 'hero') return { target: 'page.hero' };
   const type = block.slot;
@@ -130,7 +173,7 @@ function componentFits(name, slot) {
 function requestedBlocks(prompt) {
   const normalize = text => ' ' + text.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim() + ' ';
   const phrase = normalize(prompt);
-  return new Set(Object.entries(blocks).filter(([id, item]) =>
+  return new Set(Object.entries({ ...blocks, ...nodeAdapters }).filter(([id, item]) =>
     phrase.includes(normalize(id)) || (item.registry && phrase.includes(normalize(item.label)))).map(([id]) => id));
 }
 
@@ -161,5 +204,5 @@ function recommendDesign(prompt, layout, hasDatabase) {
   return { design, hero };
 }
 
-module.exports = { blocks, adapters, selectedLibraries, requestedBlocks, palettes, slots, defaultBlocks, fontChoices, spacingChoices, radiusChoices, navigationChoices,
+module.exports = { blocks, adapters, nodeAdapters, compositionNodes, pageComponents, selectedLibraries, requestedBlocks, palettes, slots, defaultBlocks, fontChoices, spacingChoices, radiusChoices, navigationChoices,
   motionChoices, componentFits, recommendDesign, searchDesignBlocks, searchDesignReferences, suggestSection, supportsColumns };

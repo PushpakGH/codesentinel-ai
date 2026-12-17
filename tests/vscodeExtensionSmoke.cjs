@@ -79,9 +79,15 @@ async function run() {
         prompt: 'MERN studio for clients and projects', access: 'private'
       });
       assert.equal(accounts.spec.access, 'private');
+      const visual = process.env.CODESENTINEL_VERIFY_VISUAL === '1';
       const checked = await buildProject({ savedSpec: accounts.spec, projectPath: path.join(root, 'checked-studio') },
-        { approve: async ({ spec }) => ({ spec, testMongo: true }) });
+        { approve: async ({ spec }) => ({ spec, testMongo: true, visual }) });
       assert.equal(checked.status, 'verified', checked.error);
+      if (visual) {
+        const layout = checked.report.checks.findLast(item => item.check === 'visual verification');
+        assert.equal(layout.status, 'passed');
+        assert.equal(layout.evidence.captures.length, 15);
+      }
       const proof = checked.report.checks.find(check => check.check === 'MongoDB persistence');
       assert.equal(proof.status, 'passed');
       assert.equal(proof.evidence.ownershipChecked, true);

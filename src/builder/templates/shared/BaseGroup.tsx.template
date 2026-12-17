@@ -1,0 +1,14 @@
+import { Accordion } from '@base-ui/react/accordion';
+import type { RegistryNodeProps } from './RegistrySections';
+
+export function BaseGroup({ node, children }: RegistryNodeProps) {
+  if (node.kind !== 'group') return null;
+  return <Accordion.Root className="node-fold">
+    <Accordion.Item>
+      <Accordion.Header>
+        <Accordion.Trigger className="node-trigger">{node.title}<span aria-hidden="true">+</span></Accordion.Trigger>
+      </Accordion.Header>
+      <Accordion.Panel className="node-panel">{children}</Accordion.Panel>
+    </Accordion.Item>
+  </Accordion.Root>;
+}

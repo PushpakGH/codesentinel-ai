@@ -9,7 +9,7 @@ const { checkStartup, reservePort } = require('./checkStartup');
 const { getNpm } = require('./runNpm');
 const { creationOrder } = require('./projectSpec');
 
-async function checkPersistence(cwd, spec, signal) {
+async function checkPersistence(cwd, spec, signal, inspect = undefined) {
   const { env } = await getNpm(signal);
   const port = await reservePort();
   signal?.throwIfAborted();
@@ -89,6 +89,8 @@ async function checkPersistence(cwd, spec, signal) {
       }
     });
     await run(async origin => {
+      // The browser sees only synthetic records from the restarted isolated app.
+      if (inspect) await inspect(origin, owner);
       for (const [slug, { id, route, values }] of [...records].reverse()) {
         const persisted = await api(origin, 'GET', route, 200);
         if (accounts) await api(origin, 'GET', route, 404, undefined, other);

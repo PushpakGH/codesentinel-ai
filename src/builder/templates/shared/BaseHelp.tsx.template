@@ -1,0 +1,18 @@
+import { Popover } from '@base-ui/react/popover';
+import type { RegistryNodeProps } from './RegistrySections';
+
+export function BaseHelp({ node }: RegistryNodeProps) {
+  if (node.kind !== 'disclosure') return null;
+  return <Popover.Root>
+    <Popover.Trigger className="node-help">{node.title}</Popover.Trigger>
+    <Popover.Portal>
+      <Popover.Positioner sideOffset={8} collisionPadding={12} className="node-position">
+        <Popover.Popup className="node-popup">
+          <Popover.Title>{node.title}</Popover.Title>
+          <Popover.Description>{node.body}</Popover.Description>
+          <Popover.Close>Close</Popover.Close>
+        </Popover.Popup>
+      </Popover.Positioner>
+    </Popover.Portal>
+  </Popover.Root>;
+}

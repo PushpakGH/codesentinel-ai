@@ -9,7 +9,7 @@ export type Field = { key: string; label: string } & (
   { type: 'relation'; collection: string }
 );
 export type CollectionSpec = { label: string; slug: string; fields: Field[]; view: 'cards' | 'table' };
-export type LayoutNode = { treatment: 'plain' | 'panel' | 'accent' } & (
+export type LayoutNode = { treatment: 'plain' | 'panel' | 'accent'; component?: string } & (
   { kind: 'group'; title?: string; columns?: number; children: LayoutNode[] } |
   { kind: 'copy' | 'disclosure'; title: string; body: string } |
   { kind: 'link'; title: string; route: string } |

@@ -73,7 +73,7 @@ function designRules(design) {
   const buttonInk = contrast(accent, '#ffffff') >= contrast(accent, '#000000') ? '#ffffff' : '#000000';
   const type = typography[design.typography];
   const rhythm = spacing[design.spacing];
-  return `.site {
+  return `.site, .node-popup {
   --canvas: ${colors.canvas}; --panel: ${colors.panel}; --ink: ${colors.ink}; --muted: ${colors.muted};
   --line: ${colors.line}; --accent: ${accent}; --on-accent: ${buttonInk}; --focus: ${accent};
   --effect: ${colors.effect}; --error: ${colors.error}; --radius: ${radius[design.radius]};

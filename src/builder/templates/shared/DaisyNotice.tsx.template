@@ -1,0 +1,9 @@
+import 'daisyui/components/alert.css';
+import type { RegistryNodeProps } from './RegistrySections';
+
+export function DaisyNotice({ node }: RegistryNodeProps) {
+  if (node.kind !== 'copy') return null;
+  return <aside className="alert node-notice" role="note">
+    <strong>{node.title}</strong><p>{node.body}</p>
+  </aside>;
+}
