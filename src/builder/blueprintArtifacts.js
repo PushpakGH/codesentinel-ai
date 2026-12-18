@@ -5,10 +5,15 @@ function markdown(value) {
   return value.replace(/[\\`*_{}\[\]<>#+.!|]/g, '\\$&');
 }
 
-function describeBlueprint(spec) {
+function describeBlueprint(spec, scope = undefined) {
   const lines = [`# ${markdown(spec.title)}`, '', markdown(spec.description), '', `Stack: ${STACKS[spec.stack]}`,
     `Design: ${spec.design.palette} palette, ${spec.design.typography} typography, ${spec.design.spacing} spacing, ${spec.design.navigation} navigation`,
     ...(spec.design.rationale ? [markdown(spec.design.rationale)] : []), '', '## Routes', ''];
+  if (scope) {
+    lines.splice(-2, 0, '## Requirement coverage', '', 'Planning only. Run evidence is separate.', '',
+      ...(scope.items.length ? scope.items.map(item => '- ' + item.id + ' · ' + item.status + ' · ' +
+        markdown(item.reason || item.evidence.join(', '))) : [scope.reason]), '');
+  }
   for (const page of spec.pages) {
     lines.push(`- \`${page.route}\` — ${markdown(page.heading)} (\`${page.hero}\`)`);
     for (const section of page.sections) {

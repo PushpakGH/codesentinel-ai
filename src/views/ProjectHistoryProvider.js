@@ -41,7 +41,7 @@ class ProjectTreeItem extends vscode.TreeItem {
     if (project.build) {
       const failed = project.build.report?.checks.find(step => step.status === 'failed');
       if (project.status === 'failed' && failed) return `Failed at ${failed.check} · retry`;
-      return ({ verified: 'Built and typechecked', prepared: 'Needs verification',
+      return ({ verified: 'Built and typechecked', prepared: 'Needs verification', partial: 'Reduced starter · requirements deferred',
       failed: 'Build failed · retry', cancelled: 'Cancelled · retry', 'in-progress': 'Build checkpoint' })[project.status];
     }
     if (project.status === 'complete') return '✅ Complete';

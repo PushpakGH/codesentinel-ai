@@ -25,6 +25,7 @@ async function handleToolCall(toolName, input, mcpServer, { signal, notify } = {
 
 async function handlePlanProject(params, progress, signal) {
   const { prompt, projectType = 'auto', planner = 'template' } = params || {};
+  require('../builder/requirements').validateBrief(prompt);
   if (planner !== 'template' && !vscode.workspace.isTrusted) throw new Error('Trust the workspace before using the AI planner.');
   const { planProject, proposeWithConfiguredProvider } = require('../builder/projectSpec');
   const { describeBlueprint } = require('../builder/blueprintArtifacts');
@@ -36,7 +37,8 @@ async function handlePlanProject(params, progress, signal) {
     repository, access: params.access,
     propose: planner !== 'template' ? proposeWithConfiguredProvider : undefined });
   progress('Blueprint ready', 100);
-  return { status: 'planned', ...plan, ...(repository ? { repository } : {}), markdown: describeBlueprint(plan.spec) };
+  return { status: plan.scope.status === 'planned' ? 'planned' : 'needs-review', ...plan,
+    ...(repository ? { repository } : {}), markdown: describeBlueprint(plan.spec, plan.scope) };
 }
 
 /**
@@ -250,6 +252,22 @@ async function handleWorkspaceReview({ workspaceIndex = 0 }, progress, signal) {
 }
 
 const handlers = {
+  prepare_source: ({ prompt, bundle, projectPath }, progress, signal) =>
+    require('../delivery/vscodeSource').reviewSource(prompt, bundle, projectPath, signal),
+  scope_change: ({ prompt }) => require('../delivery/operations').scopeChange(prompt),
+  inspect_project: async ({ workspaceIndex = 0, query }, progress, signal) => {
+    const folder = vscode.workspace.workspaceFolders?.[workspaceIndex];
+    if (!vscode.workspace.isTrusted || folder?.uri.scheme !== 'file') throw new Error('Choose a trusted local workspace folder.');
+    const result = await require('../delivery/operations').readOperation('inspect_project', { query }, folder.uri.fsPath, signal);
+    const action = 'Share Paths and Hashes';
+    const preview = await vscode.workspace.openTextDocument({ language: 'json', content: JSON.stringify(result, null, 2) });
+    await vscode.window.showTextDocument(preview, { preview: true });
+    if (await vscode.window.showInformationMessage('Share this project map with the MCP client?', action) !== action) {
+      throw new Error('Project map sharing was cancelled.');
+    }
+    signal?.throwIfAborted();
+    return result;
+  },
   review_workspace: handleWorkspaceReview,
   plan_project: handlePlanProject,
   generate_project: handleGenerateProject,

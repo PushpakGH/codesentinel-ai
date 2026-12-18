@@ -1,7 +1,8 @@
 // @ts-check
 const fs = require('node:fs/promises');
 const path = require('node:path');
-const { planProject, restoreSpec, validateSpec, SPEC_VERSION, accountRoutes } = require('./projectSpec');
+const { planProject, restoreSpec, validateSpec, SPEC_VERSION, accountRoutes, wantsAccounts } = require('./projectSpec');
+const { assessScope, scopeSummary, unsupportedFields } = require('./requirements');
 const { writeTemplate } = require('./templateFiles');
 const { verifyProject } = require('./runNpm');
 const { checkStartup } = require('./checkStartup');
@@ -52,7 +53,7 @@ async function checkGeneratedSources(stage, files, signal) {
 
 /**
  * @typedef {ReturnType<typeof restoreSpec>} Blueprint
- * @typedef {{spec: Blueprint, source: string, planning: {requests: number, outcome?: string}, notice?: string}} Plan
+ * @typedef {{spec: Blueprint, source: string, planning: {requests: number, outcome?: string}, notice?: string, unknownOutput?: boolean, scope?: ReturnType<typeof assessScope>}} Plan
  * @typedef {boolean | {spec: Blueprint, testMongo?: boolean, visual?: boolean}} Approval
  * @typedef {{projectPath: string, install?: boolean, savedSpec?: unknown, prompt?: string, access?: 'private'|'local',
  *   repository?: Awaited<ReturnType<typeof import('./repositoryContext').repositoryContext>>['context'],
@@ -60,11 +61,12 @@ async function checkGeneratedSources(stage, files, signal) {
  * @param {BuildRequest} request
  * @param {{signal?: AbortSignal, onProgress?: (message:string, increment:number) => void,
  *   approve?: (plan: Plan, destination: string, willInstall: boolean) => Promise<Approval>,
+ *   confirmScope?: (scope: ReturnType<typeof assessScope>) => Promise<boolean>,
  *   propose?: typeof import('./projectSpec').proposeWithConfiguredProvider,
  *   saveCheckpoint?: (status:string, checkpoint:object) => Promise<void>,
  *   verify?: typeof verifyProject, startup?: typeof checkStartup, persistence?: typeof checkPersistence}} [options]
  */
-async function buildProject(request, { signal, onProgress = () => {}, approve, propose, saveCheckpoint = async () => {},
+async function buildProject(request, { signal, onProgress = () => {}, approve, confirmScope, propose, saveCheckpoint = async () => {},
   verify = verifyProject, startup = checkStartup, persistence = checkPersistence } = {}) {
   const report = createBuildReport();
   let stage;
@@ -91,23 +93,35 @@ async function buildProject(request, { signal, onProgress = () => {}, approve, p
         title: path.basename(destination).replace(/[-_]/g, ' '), signal, propose }));
     signal?.throwIfAborted();
     if (request.access !== undefined && request.access !== plan.spec.access) throw new Error('The blueprint and requested access mode disagree.');
-    const approval = await approve?.(plan, destination, request.install !== false);
+    const scopeFor = spec => assessScope(request.prompt, spec, wantsAccounts(request.prompt || ''), plan.unknownOutput);
+    plan.scope = scopeFor(plan.spec);
+    const stop = scope => ({ status: 'needs-review', success: false, scope,
+      error: 'Required behavior is missing. Review scope before generating this project.', report: report.snapshot('needs-review') });
+    if (plan.scope.status === 'blocked') return stop(plan.scope);
+    const approval = await approve?.(structuredClone(plan), destination, request.install !== false);
     if (!approval) return { status: 'cancelled', success: false, report: report.snapshot('cancelled') };
     if (typeof approval === 'object') {
       if (approval.spec?.stack !== plan.spec.stack) throw new Error('Select a different stack at the start of a new build.');
       if (approval.spec.access !== plan.spec.access) throw new Error('Select access at the start of a new build.');
-      const source = approval.spec === plan.spec ? plan.source : 'edited';
+      if (unsupportedFields(approval.spec)) throw new Error('The edited blueprint contains unsupported fields.');
+      const source = JSON.stringify(approval.spec) === JSON.stringify(plan.spec) ? plan.source : 'edited';
       plan = { ...plan, spec: validateSpec(approval.spec, plan.spec, plan.spec.stack), source };
     }
+    const scope = scopeFor(plan.spec);
+    if (scope.status === 'blocked') return stop(scope);
+    const deferred = scope.status === 'review';
+    if (deferred && !await confirmScope?.(structuredClone(scope))) return stop(scope);
+    signal?.throwIfAborted();
+    const coverage = scopeSummary(scope, deferred);
     const visual = request.install !== false && typeof approval === 'object' && approval.visual === true;
     const testMongo = Boolean(plan.spec.entities.length && request.install !== false && typeof approval === 'object' && (approval.testMongo === true || visual));
-    report.approved(plan.spec, plan.source, plan.planning, testMongo, request.savedSpec ? undefined : request.repository, visual);
+    report.approved(plan.spec, plan.source, plan.planning, testMongo, request.savedSpec ? undefined : request.repository, visual, coverage);
     checkpoint = { spec: plan.spec, projectPath: destination, templateVersion: SPEC_VERSION };
     await save('in-progress');
     signal?.throwIfAborted();
     onProgress('Staging project files', 5);
     stage = await fs.mkdtemp(path.join(path.dirname(destination), '.codesentinel-stage-'));
-    const { files } = await report.run('scaffold', () => writeTemplate(stage, plan.spec, destination));
+    const { files } = await report.run('scaffold', () => writeTemplate(stage, plan.spec, destination, coverage));
     const scan = () => checkGeneratedSources(stage, files, signal);
     // One retry per supported stage. A retry cannot recursively schedule another repair.
     const checked = async (check, action) => {
@@ -148,7 +162,7 @@ async function buildProject(request, { signal, onProgress = () => {}, approve, p
     await verifyRuntime({ root: stage, spec: plan.spec, signal, verified, testMongo, visual, report,
       onProgress, files, startup, persistence });
     signal?.throwIfAborted();
-    const status = verified ? 'verified' : 'prepared';
+    const status = verified ? (deferred ? 'partial' : 'verified') : 'prepared';
     const evidence = report.snapshot(status);
     await fs.writeFile(path.join(stage, reportPath), JSON.stringify(evidence, null, 2) + '\n');
     files.push(reportPath);
@@ -158,8 +172,8 @@ async function buildProject(request, { signal, onProgress = () => {}, approve, p
     stage = undefined;
     onProgress('Project ready', 5);
     await save(status, evidence).catch(() => {});
-    return { status, success: verified, projectPath: destination, projectType: plan.spec.stack, generatedFiles: files,
-      access: plan.spec.access,
+    return { status, success: status === 'verified', projectPath: destination, projectType: plan.spec.stack, generatedFiles: files,
+      access: plan.spec.access, scope: coverage,
       routes: [...plan.spec.pages.map(page => page.route), ...plan.spec.entities.map(entity => `/${entity.slug}`),
         ...(plan.spec.access === 'private' ? accountRoutes : [])],
       database: plan.spec.entities.length ? 'mongodb' : null, planSource: plan.source, notice: plan.notice,

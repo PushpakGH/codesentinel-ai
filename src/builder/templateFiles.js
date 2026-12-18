@@ -30,7 +30,7 @@ function writeRegistryIndex(components) {
   return lines.join('\n');
 }
 
-async function writeTemplate(destination, spec, projectPath) {
+async function writeTemplate(destination, spec, projectPath, coverage = undefined) {
   const flavor = { nextjs: 'next', 'vite-react': 'vite', mern: 'mern' }[spec.stack];
   const web = flavor === 'mern' ? 'apps/web/' : '';
   const model = flavor === 'mern' ? 'packages/contracts/index.ts' : 'src/model.ts';
@@ -98,7 +98,7 @@ async function writeTemplate(destination, spec, projectPath) {
     [`${web}src/site.css`]: (await fs.readFile(path.join(templates, 'shared/site.css.template'), 'utf8')) + '\n' + designRules(spec.design),
     [`${web}src/RegistrySections.ts`]: writeRegistryIndex(registryComponents),
     [`${modelDir}/project.json`]: JSON.stringify({ ...spec, databaseName }, null, 2) + '\n',
-    'docs/blueprint.md': describeBlueprint(spec),
+    'docs/blueprint.md': describeBlueprint(spec, coverage),
     'scripts/contract.test.mjs': (await fs.readFile(path.join(templates, 'shared/contract-test.mjs.template'), 'utf8')).replace('__MODEL_PATH__', `../${model}`),
     'AGENTS.md': '# Generated project guidance\n\nUse `docs/blueprint.md` to understand routes, data, and user journeys. Read `docs/build-report.json` for the initial build evidence and skipped checks. Keep API documentation aligned with changes using `docs/openapi.json` when present. Run `npm run typecheck`, `npm run test:contract`, and `npm run build` before handoff. Start the app locally and verify the changed journey.\n',
     '.gitignore': 'node_modules/\n.next/\ndist/\n.env\n.env.*\n!.env.example\n*.tsbuildinfo\n',

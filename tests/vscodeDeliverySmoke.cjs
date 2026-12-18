@@ -1,0 +1,40 @@
+// Run this file as the extensionTestsPath for the packaged extension in an isolated test workspace.
+const assert = require('node:assert/strict');
+const path = require('node:path');
+const fs = require('node:fs/promises');
+const vscode = require('vscode');
+
+async function run() {
+  const ext = vscode.extensions.getExtension('PushpakBadgujar1.codesentinel-ai');
+  await ext.activate();
+  const mcp = global.mcpServer;
+  const brief = 'MERN travel expense approvals with requester and approver roles, immutable audit history';
+  const planned = await mcp.callTool('plan_project', { prompt: brief });
+  assert.equal(planned.scope.status, 'blocked');
+  assert.equal(planned.status, 'needs-review');
+  assert.equal(planned.planning.requests, 0);
+  assert.ok(planned.markdown.includes('Requirement coverage'));
+  const prompt = 'Go HTTP server with a health endpoint';
+  const scoped = await mcp.callTool('scope_change', { prompt });
+  assert.equal(scoped.requirements.length, 2);
+  assert.equal(scoped.status, 'unverified');
+  const root = vscode.workspace.workspaceFolders[0].uri.fsPath;
+  const dest = path.join(root, 'custom-stack');
+  const { prepareSource, publishSource } = require(path.join(ext.extensionPath, 'src/delivery/sourcePlan'));
+  const bundle = { stack: 'Go', files: [{ path: 'main.go', content: 'package main\nfunc main() {}', requirements: ['R1','R2'] }],
+    acceptance: scoped.requirements.map(({ id, phrase }) => ({ id, scenario: phrase })) };
+  const draft = prepareSource(prompt, bundle);
+  const result = await publishSource(prompt, bundle, dest, draft.digest);
+  assert.equal(result.success, false);
+  assert.equal(result.status, 'prepared');
+  assert.ok(result.report.coverage.every(item => item.status === 'unverified'));
+  await fs.access(path.join(dest, 'docs/source-plan.json'));
+  const { readOperation } = require(path.join(ext.extensionPath, 'src/delivery/operations'));
+  const map = await readOperation('inspect_project', {}, dest);
+  assert.equal(map.extensions['.go'], 1);
+  assert.ok(!JSON.stringify(map).includes('package main'));
+  const message = 'Packaged MCP scope gate, zero provider requests, custom source handoff and repository map passed.';
+  if (process.env.CODESENTINEL_SMOKE_RESULT) await fs.writeFile(process.env.CODESENTINEL_SMOKE_RESULT, message);
+  console.log(message);
+}
+module.exports = { run };

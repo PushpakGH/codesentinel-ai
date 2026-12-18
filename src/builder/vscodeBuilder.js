@@ -3,6 +3,7 @@ const { buildProject } = require('./buildProject');
 const { STACKS, proposeWithConfiguredProvider } = require('./projectSpec');
 const { describeBlueprint } = require('./blueprintArtifacts');
 const { selectedLibraries } = require('../registry/designBlocks');
+const { describeScope } = require('./requirements');
 
 async function runBuilder(request, onProgress, signal) {
   if (!vscode.workspace.isTrusted) return { status: 'failed', success: false, error: 'Trust the workspace before building a project.' };
@@ -19,7 +20,18 @@ async function runBuilder(request, onProgress, signal) {
       let percent = 0;
       return await buildProject({ ...request, install }, {
         signal: controller.signal,
-        approve: async ({ spec, source, notice }, destination, willInstall) => {
+        confirmScope: async scope => {
+          const action = 'Defer Listed Requirements';
+          const detail = describeScope({ items: scope.items.filter(item => item.status === 'review') });
+          const doc = await vscode.workspace.openTextDocument({ language: 'plaintext', content: detail });
+          await vscode.window.showTextDocument(doc, { preview: true });
+          return await vscode.window.showWarningMessage('Build a reduced starter? The listed requirements will remain unverified.', action) === action;
+        },
+        approve: async ({ spec, source, notice, scope }, destination, willInstall) => {
+          if (scope.status === 'unknown') {
+            const action = 'Review Saved Blueprint';
+            if (await vscode.window.showWarningMessage(scope.reason, { modal: true }, action) !== action) return false;
+          }
           const mongo = willInstall && spec.entities.length > 0;
           const fullCheck = 'Build and Test MongoDB';
           const browserCheck = mongo ? 'Build and Check UI + MongoDB' : 'Build and Check UI';
@@ -37,14 +49,15 @@ async function runBuilder(request, onProgress, signal) {
             willInstall ? 'Check sources, install locked dependencies, check types, test contracts, build, and start the app locally.' : 'Check syntax and local imports. Installation and runtime tests are disabled in settings.',
             mongo && 'Optional MongoDB test uses a temporary local mongod from PATH. It checks writes after an API restart and removes the test database. Build Project skips this test.',
             willInstall && 'Check UI uses local Chrome or Edge at three widths, saves screenshots in docs/visual and can repair sizing once. Database apps include isolated MongoDB checks.',
-            notice
+            notice, scope.status === 'unknown' && scope.reason,
+            scope.status === 'review' && 'You must confirm omissions separately after any design changes.'
           ].filter(Boolean).join('\n');
           const choice = await vscode.window.showInformationMessage(`Build ${spec.title}?`, { modal: true, detail: details }, 'Review Design', 'Review Blueprint', 'Build Project', ...extra);
           if (choice === fullCheck && mongo) return { spec, testMongo: true };
           if (choice === browserCheck && willInstall) return { spec, visual: true };
           if (choice === 'Review Design') return require('./designReview').editDesign(spec, { signal: controller.signal, canRevise: useAI, mongo, visual: willInstall });
           if (choice !== 'Review Blueprint') return choice === 'Build Project';
-          const preview = await vscode.workspace.openTextDocument({ language: 'markdown', content: describeBlueprint(spec) });
+          const preview = await vscode.workspace.openTextDocument({ language: 'markdown', content: describeBlueprint(spec, scope) });
           await vscode.window.showTextDocument(preview, { preview: true });
           const followUp = await vscode.window.showInformationMessage(`Use this blueprint for ${spec.title}?`, 'Build Project', 'Edit Blueprint', ...extra);
           if (followUp === fullCheck && mongo) return { spec, testMongo: true };
@@ -77,6 +90,14 @@ async function runBuilder(request, onProgress, signal) {
 
 function showBuildResult(result) {
   if (result.status === 'cancelled') return;
+  if (result.status === 'needs-review') {
+    void vscode.window.showWarningMessage('Build stopped. Some requirements need a custom implementation or a scope decision.', 'See Requirements')
+      .then(async action => {
+        if (action) await vscode.window.showTextDocument(await vscode.workspace.openTextDocument({
+          language: 'plaintext', content: describeScope(result.scope) }), { preview: true });
+      });
+    return;
+  }
   if (result.status === 'failed') {
     const { logger } = require('../utils/logger');
     logger.error('Project build failed:', result.error);
@@ -92,7 +113,8 @@ function showBuildResult(result) {
   const repairs = result.report?.checks.filter(check => check.check === 'automatic repair' && check.status === 'passed').length;
   const visual = result.report?.checks.find(check => check.check === 'visual verification' && check.status === 'passed');
   const resized = result.report?.checks.some(check => check.check === 'visual repair' && check.status === 'passed');
-  const message = [label, repairs && `Repaired and rechecked ${repairs} generated import(s). See Build Report for details.`,
+  const message = [result.scope?.status === 'deferred' && 'Reduced starter only. Check deferred requirements in the report.',
+    label, repairs && `Repaired and rechecked ${repairs} generated import(s). See Build Report for details.`,
     result.database && (tested ? 'MongoDB passed the isolated restart test.' : 'MongoDB persistence was not tested.'),
     visual && `${resized ? 'Repaired sizing and rechecked' : 'Checked'} ${visual.evidence.routes} routes at three widths. Screenshots are in docs/visual.`,
     result.database && 'Start MongoDB or configure MONGODB_URI to use the records page.', result.notice].filter(Boolean).join(' ');

@@ -6,6 +6,7 @@ const { layouts, sections, fieldExamples, guidance, designGuidance, responseSche
 const { blocks, nodeAdapters, pageComponents, compositionNodes, requestedBlocks, recommendDesign, defaultBlocks, supportsColumns, searchDesignBlocks, suggestSection } = require('../registry/designBlocks');
 const { normalizeDesign, normalizeComponent, normalizeColumns } = require('./designPlan');
 const { componentContext, componentSchema } = require('./componentContext');
+const { assessScope, unsupportedFields, validateBrief } = require('./requirements');
 const SLUG = /^[a-z][a-z0-9-]{0,30}$/;
 const wantsAccounts = prompt => !/\b(?:no|without|disable)\s+(?:user\s+)?(?:auth(?:entication|orization)?|log[ -]?in|sign[ -]?in|accounts?)\b/i.test(prompt) &&
   /\b(?:auth(?:entication|orization)?|log[ -]?in|sign[ -]?(?:in|up)|user registration|multi[ -]?user|user accounts?|private (?:records|accounts)|per[ -]user)\b/i.test(prompt);
@@ -55,7 +56,7 @@ function createLocalSpec(prompt, stack, title, repository, access) {
   const [, domainTitle, slug, label, fields] = domain || [null, title, 'records', 'Record', [
     fieldExamples.text, { key: 'notes', label: 'Notes', type: 'text' }
   ]];
-  const entities = database ? [{ slug, label, fields, view: 'cards' }] : [];
+  const entities = database ? [{ slug, label, fields, view: /\b(?:sortable table|column sorting)\b/i.test(prompt) ? 'table' : 'cards' }] : [];
   const contracts = database && repository?.entities?.length;
   if (contracts) entities.splice(0, 1, ...repository.entities);
   const studio = database && /\bclients?\b/i.test(prompt) && /\bprojects?\b/i.test(prompt) &&
@@ -330,16 +331,23 @@ function restoreSpec(spec) {
       (spec.stack === 'mern' && !hasDatabase) || (spec.stack === 'vite-react' && hasDatabase)) {
     throw new Error('Start a new build to use the current blueprint version.');
   }
+  if (unsupportedFields(spec)) throw new Error('Saved blueprint contains unsupported fields. Review the required behavior before building.');
   return validateSpec(spec, spec, spec.stack);
 }
 
 async function planProject({ prompt, choice, title, propose, signal, planner, repository = undefined, access = undefined }) {
-  if (typeof prompt !== 'string' || !prompt.trim() || prompt.length > MAX_PROMPT_LENGTH) {
-    throw new Error(`Enter a project description of up to ${MAX_PROMPT_LENGTH} characters.`);
+  validateBrief(prompt);
+  const plan = await draftProject({ prompt, choice, title, propose, signal, planner, repository, access });
+  const scope = assessScope(prompt, plan.spec, wantsAccounts(prompt), plan.unknownOutput);
+  if (scope.status !== 'planned') {
+    const count = scope.items.filter(item => item.status !== 'planned').length;
+    plan.notice = [plan.notice, count + ' requirement(s) need review or custom implementation.'].filter(Boolean).join(' ');
+    if (plan.planning.outcome !== 'fallback') plan.planning.outcome = 'partial';
   }
-  if (/\b(?:oauth|single sign-on|user roles|role-based|payments?|subscriptions?|file uploads?|multi-tenant|webhooks?)\b/i.test(prompt)) {
-    throw new Error('This starter supports local use and private user accounts. The request includes a capability that needs a separate implementation.');
-  }
+  return { ...plan, scope };
+}
+
+async function draftProject({ prompt, choice, title, propose, signal, planner, repository, access }) {
   access ??= wantsAccounts(prompt) ? 'private' : 'local';
   const selected = selectStack(prompt, choice, repository);
   const stack = selected === 'vite-react' && access === 'private' && (!choice || choice === 'auto') ? 'mern' : selected;
@@ -351,7 +359,7 @@ async function planProject({ prompt, choice, title, propose, signal, planner, re
     const selected = new Set(spec.pages.flatMap(pageComponents));
     return [...requestedIds].filter(id => !selected.has(id));
   };
-  if (!propose) {
+  if (!propose || assessScope(prompt, fallback, wantsAccounts(prompt)).status === 'blocked') {
     const omitted = missingComponents(fallback);
     return { spec: fallback, source: 'template', planning: { requests: 0, outcome: 'local' },
       ...(omitted.length ? { notice: 'No compatible section for ' + omitted.join(', ') + '. Review the blueprint before building.' } : {}) };
@@ -405,7 +413,9 @@ async function planProject({ prompt, choice, title, propose, signal, planner, re
         !spec.pages.some(page => page.sections.some(section => section.type === 'composition'))) {
       issues.push('Include the requested custom composition section.');
     }
-    return { spec, issue: issues.join(' ') };
+    const unknownOutput = unsupportedFields(proposed);
+    if (unknownOutput) issues.push('Return only supported blueprint fields. Additional behavior requires custom source.');
+    return { spec, issue: issues.join(' '), unknownOutput };
   }
 
   const fallbackResult = () => ({ spec: fallback, source: 'template', planning: { requests, outcome: 'fallback' },
@@ -425,7 +435,7 @@ async function planProject({ prompt, choice, title, propose, signal, planner, re
     } catch { signal?.throwIfAborted(); }
   }
   if (!result.spec) return fallbackResult();
-  return { spec: result.spec, source: 'ai', planning: { requests, outcome: result.issue ? 'partial' : requests > 1 ? 'repaired' : 'accepted' },
+  return { spec: result.spec, source: 'ai', unknownOutput: result.unknownOutput, planning: { requests, outcome: result.issue ? 'partial' : requests > 1 ? 'repaired' : 'accepted' },
     ...(result.issue ? { notice: `The model left choices open. ${result.issue} Review the design before building.` } : {}) };
 }
 

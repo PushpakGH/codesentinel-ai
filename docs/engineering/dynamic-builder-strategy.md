@@ -1,8 +1,59 @@
 # CodeSentinel product strategy and architecture research
 
-19 December 2026 · Research and proposals only · Working tree based on `1249461`
+19 December 2026 · Implementation checkpoint followed by the original research baseline at `1249461`
 
 [Findings](#what-i-measured) · [Competitors](#competitive-research-and-where-to-compete) · [Architecture](#proposed-workflow-and-system-boundaries) · [Design and registry](#discovering-components-themes-and-skills) · [Agents and policy](#agent-execution-cost-and-trust) · [Trial](#first-end-to-end-trial) · [Roadmap](#roadmap-and-decision-gates)
+
+## Implementation checkpoint
+
+**Project Builder now has two paths.** The built-in starters keep their locked install, compiler, startup and optional browser/database checks. **Any stack · custom source** accepts reviewed UTF-8 source files in a user-specified stack. The host prepares the files and records unverified scenarios. A developer must decide which commands to run and where to run them. This path offers no automatic production or deployment guarantee.
+
+### How to use it
+
+1. Run **CodeSentinel: Build Project** and describe the change. For a supported starter, inspect the scope table in Review Blueprint. Unknown clauses need an explicit deferral. Access and integration conflicts block the starter. The original prompt travels with the active review only. A saved blueprint without a brief has unknown coverage. Pass both the original prompt and the blueprint to MCP when resuming.
+2. For custom source choose **Any stack · custom source**. Export a request for another agent, review a local JSON proposal or explicitly select one configured provider request. The custom writer rejects automatic provider selection and disables fallback. Model output is limited to a single response. A provider may charge for that request. Use the local proposal path for zero internal inference.
+3. Review the complete files and acceptance scenarios. The host validates paths, requirement links, source size, collisions and known credential patterns. A digest binds approval to the proposed content. A new project goes into a new folder with `docs/source-plan.json`. It never runs installs or project scripts automatically. Review the source before trusting the folder.
+4. For a change to an existing repository, supply a local bundle with `baseSha256` on **every** file. Use the digest of the original saved UTF-8 text from `inspect`. Review each VS Code diff and confirm the entire edit. Only existing files may be replaced in this mode. The host checks links, saved content and document versions before applying a text-only WorkspaceEdit. Git staging and commits remain separate. VS Code auto-save settings still apply.
+
+Example for a deliberately small developer-provided proposal
+
+```json
+{
+  "prompt": "Create a Python greeting",
+  "bundle": {
+    "stack": "Python",
+    "files": [{"path":"hello.py","content":"print('Hello')\n","requirements":["R1"]}],
+    "acceptance": [{"id":"R1","scenario":"Run hello.py and expect Hello on stdout"}]
+  }
+}
+```
+
+Use `scope` for actual ID assignments. The host accepts up to 100 brief clauses, 120 files and 1 MiB of JSON. Hidden files, special filesystem targets, dependencies under node_modules, binary output and large generated assets are out of scope. The text matcher is conservative. Review false positives and missed semantics. An ID-to-file mapping alone proves no behavior.
+
+### Tools for other agents
+
+Run from the extension root with installed dependencies. Adjust the sample paths. Inspect the proposed files before using the digest. The verification command is for **trusted developer-chosen tests**. It executes directly on your machine, without a shell or isolation. Keep receipts outside the scanned project. Treat them as local records, never signed attestations.
+
+```powershell
+node src/delivery/cli.js scope "Create a Python greeting"
+node src/delivery/cli.js preview proposal.json
+node src/delivery/cli.js create proposal.json ./example APPROVED_DIGEST
+node src/delivery/cli.js inspect ./example hello
+node src/delivery/cli.js verify ./example R1 -- python -B -c "import subprocess,sys; assert subprocess.check_output([sys.executable,'hello.py']).strip()==b'Hello'" > receipt.json
+node src/delivery/cli.js check ./example receipt.json
+node src/delivery/cli.js search kit.json "searchable project picker"
+node src/delivery/cli.js mcp ./example
+```
+
+The stdio server is bound to the selected root and offers read-only `inspect_project` and `scope_change`. The embedded VS Code tools also include `prepare_source` with explicit approval for a new folder. No MCP method runs arbitrary verification commands. A receipt records the exit result and hashes of command, output and indexed text. The snapshot excludes hidden, sensitive, generated and unsupported files, dependencies, environment and external data. Changes outside this subset can evade invalidation. A passing process only demonstrates what its assertions actually test.
+
+### Registry and workflow decisions
+
+For a local kit use a JSON array of objects with `origin`, `license` and `item`. The latter follows a restricted [registry item format](https://ui.shadcn.com/docs/registry/registry-item-json) with name, type, description, inline files and optional registry and package dependencies. See [the two-module example](../../tests/smokeAnyStack.cjs). Local kit search ranks up to six candidates from at most 2,000 entries. Review the metadata including exports before sharing. The writer returns `useRegistry` selections with IDs. The host resolves dependencies from the same local kit and checks package pins in the proposed root manifest. A local bundle can also carry resolved entries directly under `registry` with requirement IDs. Keep reuse permission and attribution under human review. No crawling, remote installation, universal styling conversion or automatic proof of rendered usage is included.
+
+The architecture borrows bounded retrieval from [Aider's repository map](https://aider.chat/docs/repomap.html), separates the workspace from the writer as in [OpenHands](https://docs.openhands.dev/sdk/arch/overview), and uses [mini-SWE-agent](https://github.com/SWE-agent/mini-swe-agent) as a useful minimal baseline. The unsandboxed editor keeps arbitrary execution outside the model interface. Guruji's decision and evidence workflow informed the local receipts. Independent outcome checks follow [Anthropic's evaluation guidance](https://www.anthropic.com/engineering/demystifying-evals-for-ai-agents). For production, assess deployment configuration, threat model, dependencies, operational recovery and vulnerability response per target using the [NIST SSDF](https://csrc.nist.gov/projects/ssdf).
+
+**Remaining gates** include process isolation for untrusted projects, end-to-end tests on existing MERN workflows, reliable per-route usage detection, visual approval of real rendered imports, multi-turn custom repair, a resumable run journal and comparative trials. The following research, measured baseline and proposed milestones are historical or forward-looking. See [the handoff](../HANDOFF.md) for current results.
 
 ## Decision
 

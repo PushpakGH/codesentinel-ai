@@ -11,10 +11,10 @@ function createBuildReport() {
   let plan;
 
   return {
-    approved(spec, source, planning, testMongo, repository, visual = false) {
+    approved(spec, source, planning, testMongo, repository, visual = false, scope = undefined) {
       plan = { source, access: spec.access, blueprintSha256: createHash('sha256').update(JSON.stringify(spec)).digest('hex'), planning,
         ...(repository ? { repository: { matchedFiles: repository.matches.length, suggestedCollections: repository.entities.length } } : {}),
-        visual, ...(spec.entities.length ? { testMongo } : {}) };
+        visual, scope, ...(spec.entities.length ? { testMongo } : {}) };
     },
     async run(check, operation) {
       const time = Date.now();

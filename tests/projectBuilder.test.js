@@ -57,7 +57,8 @@ test('ranks project-specific components and writes the approved AI composition a
     return { spec: { ...spec, design: { ...spec.design, navigation: 'rail' } } };
   });
   const result = await buildProject({ projectPath, prompt: 'Build a creative studio portfolio with an About page and museum exhibitions',
-    choice: 'vite-react', install: false }, { propose, approve });
+    choice: 'vite-react', install: false }, { propose, approve, confirmScope: async scope =>
+      scope.items.some(item => item.status === 'review' && item.phrase === 'museum exhibitions') });
   expect(result).toMatchObject({ status: 'prepared', planSource: 'edited' });
   expect(propose).toHaveBeenCalledTimes(1);
   const spec = JSON.parse(await fs.readFile(path.join(projectPath, 'src/project.json'), 'utf8'));
@@ -149,7 +150,9 @@ test('repairs a MERN composition with a live count that omits its optional displ
 });
 
 test('rejects an unavailable capability and includes the reason', async () => {
-  await expect(planProject({ prompt: 'MERN inventory with payments', title: 'fixture' })).rejects.toThrow('separate implementation');
+  const plan = await planProject({ prompt: 'MERN inventory with payments', title: 'fixture' });
+  expect(plan.scope.status).toBe('blocked');
+  expect(plan.scope.items.at(-1).reason).toMatch(/separate integration/);
 });
 
 test('checks route and explicit registry requirements before accepting a model plan', async () => {
@@ -174,6 +177,7 @@ test('checks route and explicit registry requirements before accepting a model p
 test('the approved library choice controls emitted modules, package pins and evidence', async () => {
   const projectPath = path.join(root, 'workspace');
   const result = await buildProject({ projectPath, prompt: 'MERN clients and projects with tabs and a FAQ', install: false }, {
+    confirmScope: async scope => scope.items.some(item => item.status === 'review' && item.phrase === 'tabs'),
     approve: async ({ spec }) => {
       const draft = structuredClone(spec);
       const tabs = draft.pages[0].sections.find(section => section.type === 'composition');

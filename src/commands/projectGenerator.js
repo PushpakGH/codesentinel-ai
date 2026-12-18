@@ -29,12 +29,15 @@ async function generateProjectCommand() {
       logger.info('User cancelled project description');
       return;
     }
+    require('../builder/requirements').validateBrief(userPrompt);
 
     const stack = await vscode.window.showQuickPick([
-      { label: 'Choose from project description', id: 'auto' },
+      { label: 'Choose a supported starter from the description', id: 'auto' },
+      { label: 'Any stack · custom source', id: 'custom', detail: 'Review a local source proposal or request new code. No automatic execution.' },
       ...Object.entries(STACKS).map(([id, label]) => ({ id, label }))
     ], { title: 'Project stack', ignoreFocusOut: true });
     if (!stack) return;
+    if (stack.id === 'custom') return await require('../delivery/vscodeSource').customProject(userPrompt);
     const privateAccess = { label: 'Private user accounts', id: 'private', detail: 'Sign up and sign in. Each user can only see and change their own MongoDB records.' };
     const single = { label: 'Local single user', id: 'local', detail: 'No sign-in. Anyone with access to the app can see all local records.' };
     const requested = wantsAccounts(userPrompt);

@@ -2,11 +2,18 @@
 
 Last updated 19 December 2026. Start here in a new chat. The repository is a VS Code extension. The main objective is a full-stack builder that produces a runnable, verified application from approved requirements, with useful local capabilities even without AI credits.
 
-The [dynamic builder research and roadmap](engineering/dynamic-builder-strategy.md) covers the whole extension, including existing repositories, registry resolution, design approval and independent verification. It is a proposal. Seven of twelve local prompts produced the same blueprint, including an approval workflow that lost its roles. The proposed first milestone is to surface missing requirements before approval. The runtime and earlier verification results below are unchanged.
+Start with [the current builder workflow](engineering/dynamic-builder-strategy.md#implementation-checkpoint) for the scope gate, stack-independent source proposals, existing-file diffs, local registry resolution, CLI verification and read-only stdio MCP. The rest of that document preserves the research and target architecture. Built-in runnable starters and reviewed custom source have different verification guarantees.
 
 ## Paste into a new chat
 
-> Read docs/HANDOFF.md, docs/engineering/dynamic-builder-strategy.md and docs/engineering/repository-context-and-repair.md, then inspect Git status, recent commits and the active builder code. When implementation is requested, start with milestone 0 and its local regression probes unless directed otherwise. Preserve unrelated local edits. Use the existing local tests and a complex MERN browser journey with real MongoDB. Keep model use optional, use no paid fallback, and ask me to configure any needed key through VS Code SecretStorage. Report the evidence and limits. Do not publish or push.
+> Read docs/HANDOFF.md, docs/engineering/dynamic-builder-strategy.md and docs/engineering/repository-context-and-repair.md, then inspect Git status, recent commits and the active builder code. Prioritize isolated execution of approved custom source, independent journey checks, real component previews and a repeatable second change to an existing MERN repo. Preserve unrelated local edits. Run the scope probes, existing tests, MongoDB browser journeys and the custom Python and Go trials. Keep model use optional and use no paid fallback. Configure any needed key through VS Code SecretStorage. Report the evidence and limits. Do not publish or push.
+
+## Current checks on 19 December 2026
+
+- The 12-prompt local regression set has two supported plans, seven requiring review and three blocked by access or integration requirements. The generic fallback can still yield similar layouts. A plan is a hypothesis, not a passing end-to-end check.
+- The starter suite exercised React + Vite, Next.js, MERN inventory and check-in, and the linked studio app. Browser checks covered a real database outage, data across restart, keyboard sorting and a repaired compiler failure. Separate account tests checked two users per server stack. The composition run repaired an injected layout failure and passed 24 route/width checks.
+- A developer-authored Python/SQLite source bundle used two local registry items. The test exercised unauthorized requests and simultaneous decisions at 390, 768 and 1440 px, restarted the process and checked the one saved actor. The Go trial exercised a scheduler module with a test supplied separately, then confirmed that a broken change failed and invalidated earlier evidence. These are local fixtures, without provider inference or production authentication.
+- The packaged extension ran the existing smoke test and the new delivery smoke test in separate isolated profiles. The latter checked MCP planning, a blocked scope, custom preparation and source inventory. Existing-file edit decisions have mocked editor tests. Live custom model generation and a human walkthrough of approval dialogs are unverified.
 
 ## Working state
 
@@ -87,6 +94,8 @@ npm run test:builder:smoke
 npm run test:builder:smoke -- --accounts
 npm run test:builder:smoke -- --composition
 npm run test:builder:smoke -- --composition --clean-layout
+node tests/smokeAnyStack.cjs
+node tests/smokeGo.cjs
 ```
 
 Set `BUILDER_TEST_EVIDENCE` to a new empty output directory for screenshots and a source copy of the tested studio. The VS Code host test lives in `tests/vscodeExtensionSmoke.cjs`. A machine-local launcher may be available in `node_modules/.cache/codesentinel-tools/run-harness-vsix-smoke.ps1`. Inspect it before use. Set `CODESENTINEL_VERIFY_MONGO=1` for its optional isolated persistence test and verify its result file. The launcher is outside version control.
@@ -99,4 +108,4 @@ Set `BUILDER_TEST_EVIDENCE` to a new empty output directory for screenshots and 
 4. **Design quality.** Add coverage for inactive tab panels, opened overlays, contrast, zoom and long translated content in individual builds. Expand supported node types through tested registry contracts. Keep the isolated browser checks optional and report skipped checks explicitly.
 5. **Packaging and maintainability.** Resolve the remaining lint warnings, isolate the local chat and CI work after review, measure activation time and bundle size, and remove obsolete code only with a packaged VS Code smoke test. Keep templates, locks and required runtime assets inside the VSIX.
 
-The original [audit and plan](engineering/project-builder-improvement-plan.md) is historical context. Use the current implementation and tests as the source of truth.
+The custom tests also need Python 3 and Go on PATH. The original [audit and plan](engineering/project-builder-improvement-plan.md) is historical context. Use the current implementation and tests as the source of truth.

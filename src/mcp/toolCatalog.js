@@ -5,6 +5,24 @@ const { registryIds } = require('../registry/catalog');
 const access = { type: 'string', enum: ['local', 'private'], description: 'Private requires a MongoDB backend and isolates each signed-in user’s records. Local has no sign-in.' };
 
 const definitions = [
+  ...require('../delivery/operations').definitions.map(tool => ({
+    ...tool, annotations: { readOnlyHint: true, openWorldHint: false },
+    inputSchema: tool.name === 'inspect_project' ? { ...tool.inputSchema, properties: {
+      ...tool.inputSchema.properties, workspaceIndex: { type: 'integer', minimum: 0, default: 0 }
+    } } : tool.inputSchema
+  })),
+  {
+    name: 'prepare_source',
+    description: 'Propose text source for any stack in a NEW folder. Requires VS Code review. Use scope_change IDs, complete files and an acceptance scenario per ID. No execution.',
+    annotations: { destructiveHint: false, openWorldHint: false },
+    inputSchema: { type: 'object', required: ['projectPath', 'prompt', 'bundle'], properties: {
+      projectPath: { type: 'string', maxLength: 1024 }, prompt: { type: 'string', maxLength: 6000 },
+      bundle: { type: 'object', required: ['stack','files','acceptance'], properties: {
+        stack: { type: 'string' }, files: { type: 'array', items: { type: 'object', required: ['path','content','requirements'] } },
+        acceptance: { type: 'array', items: { type: 'object', required: ['id','scenario'] } }, registry: { type: 'array' }
+      } }
+    } }
+  },
   {
     name: 'plan_project',
     description: 'Preview routes, design, registry components, and backend collections. AI uses one request. AI repair can use one additional request for a deficient blueprint.',

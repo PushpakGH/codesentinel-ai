@@ -391,11 +391,13 @@ async function main() {
     const results = await Promise.all(cases.map(([name, choice, prompt]) => buildProject({ projectPath: path.join(root, name), choice, prompt,
       ...(name === 'studio' ? { repository: context } : {}) }, {
       ...(name === 'studio' ? { verify: verifyBrokenStudio } : {}),
+      confirmScope: async scope => scope.items.filter(item => item.status === 'review')
+        .every(item => ['Build a React + Vite site for a botanical festival', 'Build Fieldwork Studio for clients'].includes(item.phrase)),
       approve: async ({ spec }) => isolated && ['nextjs', 'studio'].includes(name) ? { spec, testMongo: true } : true,
       onProgress: message => console.log(`${name}: ${message}`), propose: proposals[name]
     })));
     for (const result of results) {
-      assert.equal(result.status, 'verified', result.error);
+      assert.equal(result.status, ['vite-react', 'studio'].includes(path.basename(result.projectPath)) ? 'partial' : 'verified', result.error);
       const evidence = JSON.parse(await fs.readFile(path.join(result.projectPath, result.reportPath), 'utf8'));
       assert.deepEqual(evidence, result.report);
       assert.ok(evidence.checks.some(step => step.check === 'generated sources' && step.evidence?.imports > 0));
