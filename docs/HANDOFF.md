@@ -1,10 +1,12 @@
 # CodeSentinel engineering handoff
 
-Last updated 17 December 2026. Start here in a new chat. The repository is a VS Code extension. The main objective is a full-stack builder that produces a runnable, verified application from approved requirements, with useful local capabilities even without AI credits.
+Last updated 19 December 2026. Start here in a new chat. The repository is a VS Code extension. The main objective is a full-stack builder that produces a runnable, verified application from approved requirements, with useful local capabilities even without AI credits.
+
+The [dynamic builder research and roadmap](engineering/dynamic-builder-strategy.md) covers the whole extension, including existing repositories, registry resolution, design approval and independent verification. It is a proposal. Seven of twelve local prompts produced the same blueprint, including an approval workflow that lost its roles. The proposed first milestone is to surface missing requirements before approval. The runtime and earlier verification results below are unchanged.
 
 ## Paste into a new chat
 
-> Read docs/HANDOFF.md and docs/engineering/repository-context-and-repair.md, then inspect Git status, recent commits and the active builder code. Continue implementing the highest-priority unfinished work below. Preserve unrelated local edits. Use the existing local tests and a complex MERN browser journey with real MongoDB. Keep model use optional, use no paid fallback, and ask me to configure any needed key through VS Code SecretStorage. Report the evidence and limits. Do not publish or push.
+> Read docs/HANDOFF.md, docs/engineering/dynamic-builder-strategy.md and docs/engineering/repository-context-and-repair.md, then inspect Git status, recent commits and the active builder code. When implementation is requested, start with milestone 0 and its local regression probes unless directed otherwise. Preserve unrelated local edits. Use the existing local tests and a complex MERN browser journey with real MongoDB. Keep model use optional, use no paid fallback, and ask me to configure any needed key through VS Code SecretStorage. Report the evidence and limits. Do not publish or push.
 
 ## Working state
 
@@ -89,7 +91,7 @@ npm run test:builder:smoke -- --composition --clean-layout
 
 Set `BUILDER_TEST_EVIDENCE` to a new empty output directory for screenshots and a source copy of the tested studio. The VS Code host test lives in `tests/vscodeExtensionSmoke.cjs`. A machine-local launcher may be available in `node_modules/.cache/codesentinel-tools/run-harness-vsix-smoke.ps1`. Inspect it before use. Set `CODESENTINEL_VERIFY_MONGO=1` for its optional isolated persistence test and verify its result file. The launcher is outside version control.
 
-## Remaining work in priority order
+## Existing implementation backlog
 
 1. **Account lifecycle.** Keep private workspaces isolated by default. Define invitation and recovery policies before adding email or team identity. Add multi-tab session-switch tests and per-deployment limits before exposing a generated app publicly.
 2. **Context fidelity.** Support more real application schemas through explicit adapters. Show exclusions, conflicting model names and relationship ambiguity. Preserve approval and the context size budget. Extend incremental indexing only after measuring large-workspace latency.
