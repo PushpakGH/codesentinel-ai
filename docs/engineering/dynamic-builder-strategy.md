@@ -32,7 +32,28 @@ Use `scope` for actual ID assignments. The host accepts up to 100 brief clauses,
 
 ### Independent checks and repair
 
-Use a trusted local Linux image containing the full offline toolchain, /bin/sh, cp and sleep. Select a separate JSON profile in the source review. Inspect the image, checks and editable files. The profile is a developer decision. The app writer and MCP caller cannot set it. For the Python greeting above, save this as `profile.json`.
+For a complete new app choose **Verify in Docker → Use detected checks → Run checks only**. Review the suggested commands, image and editable paths first. Selection uses the proposed files and bundled checks. It ignores the model's stack label, README commands and package scripts. A passing automatic suite records `suite-passed` on save and leaves business requirements unverified. An app can pass startup checks and still expose stale private data after login.
+
+| Detected source | Preinstalled Linux image | Automatic checks |
+| --- | --- | --- |
+| Python standard library and unittest files | `python:3.12-slim` | Compile and discover tests, reject empty or fully skipped suites |
+| Python HTTP server plus index.html | `codesentinel-python-web:1` | Compile, optional project tests, find the local listener, load the page in Chromium at 390, 768 and 1440 px |
+| Static HTML, CSS and browser JavaScript | `codesentinel-python-web:1` | Serve the site and inspect the root page at the same three widths |
+| Dependency-free Node with node:test files | `node:22-bookworm-slim` | Check JavaScript syntax and run each detected suite |
+| Single Go module without external dependencies | `golang:1.25-alpine` | Offline build and uncached package tests |
+| Standalone main.rs or lib.rs with Rust tests | `rust:1-bookworm` | Compile the program or library, build a test binary and require a passing test |
+
+On a new machine install only the trusted images needed. To prepare Chromium once from the repository root on Windows, run `Get-Content -Raw src/delivery/checks/Dockerfile | docker build -t codesentinel-python-web:1 -`. Image setup needs package access. Verification never pulls images. If Chromium is unavailable the selector offers Python HTTP startup with a visible browser skip. A static site requires the web image. The browser checks render the initial page and inspect layout, script failures and page errors. They cannot infer authenticated journeys.
+
+Use `profile` to inspect or export the selected JSON. Use `auto` to resolve it again for the next bundle. An exported file fixes paths and commands to the original selection.
+
+```powershell
+node src/delivery/cli.js profile proposal.json detected.json
+node src/delivery/cli.js isolate proposal.json auto result.json
+node tests/smokeToolchains.cjs
+```
+
+For a mixed stack, dependencies, ambiguous entry points or domain-specific assertions, choose a trusted custom JSON file. VS Code remembers the path and content hash of the last successfully saved custom profile locally. You must explicitly select it for reuse. A changed file requires fresh selection, and all profiles are revalidated against the current bundle. The local Linux image needs the full offline toolchain, /bin/sh, cp and sleep. For the Python greeting above, save this as `profile.json`.
 
 ```json
 {
@@ -59,7 +80,7 @@ node tests/smokeIsolation.cjs --rust
 - The runner resolves a local image ID once. Each attempt gets a fresh non-root [Docker container](https://docs.docker.com/reference/cli/docker/container/run/) with [loopback only](https://docs.docker.com/engine/network/drivers/none/), read-only inputs, [temporary storage](https://docs.docker.com/engine/storage/tmpfs/), CPU, memory, process and output limits. It never pulls dependencies or retries on the host. Use a trusted dedicated engine without sensitive image contents. Review [Docker security considerations](https://docs.docker.com/engine/security/) before running unknown code. This shares a Linux kernel and does not provide VM isolation.
 - Repairs are opt-in. The UI and CLI allow up to two attempts. The writer receives selected numbered source, related scenarios and a bounded diagnostic. Treat all profile data as potentially visible to the writer through errors. Keep real secrets and production data out. The host rejects changes outside the supplied ranges and protected files, reruns every step and stops on repeated identical failures, unchanged candidates or invalid responses. Large files need a recognizable file and line location.
 - CLI repair uses an installed local Ollama tag with [structured outputs](https://docs.ollama.com/capabilities/structured-outputs). VS Code also offers explicitly selected xKiro `:free` models. Custom source generation and repair on that route check the catalog for free access and zero input/output prices before sending, require the requested model in the response and never fall back. Other configured providers may charge.
-- For the Relay trial, build the optional browser toolchain from `tests/isolation/Dockerfile` with the tag `codesentinel-relay-check:1` and run `node tests/checkRelay.cjs proposal.json new-output-folder`. This test uses specific Relay DOM IDs and an HTTP contract. Adapt them for a different design. Keep the independent checks outside the writer's editable set. The output includes three synthetic screenshots, proposal, profile and evidence. The Rust smoke additionally needs the local `rust:1-bookworm` image.
+- The Relay trial uses the same browser image tagged `codesentinel-relay-check:1` and `node tests/checkRelay.cjs proposal.json new-output-folder`. For Harbor use the regular web image and append `--harbor` to the command. The latter extends automatic checks with separate booking, concurrent write, restart and account-switch assertions. Each trial has a specific HTTP and DOM contract. The output includes three synthetic screenshots, proposal, profile and evidence.
 
 ### Tools for other agents
 
@@ -84,7 +105,7 @@ For a local kit use a JSON array of objects with `origin`, `license` and `item`.
 
 The architecture borrows bounded retrieval from [Aider's repository map](https://aider.chat/docs/repomap.html), separates the workspace from the writer as in [OpenHands](https://docs.openhands.dev/sdk/arch/overview), and uses [mini-SWE-agent](https://github.com/SWE-agent/mini-swe-agent) as a useful minimal baseline. The unsandboxed editor keeps arbitrary execution outside the model interface. Guruji's decision and evidence workflow informed the local receipts. Independent outcome checks follow [Anthropic's evaluation guidance](https://www.anthropic.com/engineering/demystifying-evals-for-ai-agents). For production, assess deployment configuration, threat model, dependencies, operational recovery and vulnerability response per target using the [NIST SSDF](https://csrc.nist.gov/projects/ssdf).
 
-**Remaining gates** include trusted reusable toolchain profiles, checks outside the candidate process boundary, isolated existing-repository changes, end-to-end tests on existing MERN workflows, reliable per-route usage detection, visual approval of real rendered imports, a resumable run journal and comparative trials. The following research, measured baseline and proposed milestones are historical or forward-looking. See [the handoff](../HANDOFF.md) for current results.
+**Remaining gates** include prepared dependency caches for more toolchains, checks outside the candidate process boundary, isolated existing-repository changes, end-to-end tests on existing MERN workflows, reliable per-route usage detection, visual approval of real rendered imports, a resumable run journal and comparative trials. The following research, measured baseline and proposed milestones are historical or forward-looking. See [the handoff](../HANDOFF.md) for current results.
 
 ## Decision
 

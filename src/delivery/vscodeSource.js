@@ -50,7 +50,7 @@ async function reviewSource(prompt, bundle, destination, signal) {
   const action = 'Prepare Files';
   const verify = 'Verify in Docker';
   const choice = await vscode.window.showWarningMessage('Review source for ' + destination +
-    '. Verify in Docker with an independent profile or prepare unverified files.', verify, action);
+    '. Detect checks automatically in Docker, select a trusted profile or prepare unverified files.', verify, action);
   signal?.throwIfAborted();
   if (choice !== action && choice !== verify) return { status: 'cancelled', success: false };
   if (!vscode.workspace.isTrusted || preview.getText().replace(/\r\n/g, '\n') !== text.replace(/\r\n/g, '\n')) {

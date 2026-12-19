@@ -4,20 +4,55 @@ const { parseBundle, prepareSource, publishSource, sourceLimit } = require('./so
 const { isolate, validateProfile } = require('./isolation');
 const { localWriter } = require('./offlineModel');
 const { freeWriter } = require('./freeKiro');
+const { recommend } = require('./toolchains');
+const { hash } = require('./snapshot');
+const recentKey = 'codeSentinel.lastCheckedProfile';
+
+async function selectProfile(plan, signal, storage) {
+  const selection = await recommend(plan, signal);
+  const recent = storage?.get(recentKey);
+  signal?.throwIfAborted();
+  const choices = [];
+  if (selection.profile) choices.push({ id: 'auto', label: 'Use detected checks · ' + selection.profile.suite,
+    description: selection.profile.image, detail: selection.profile.steps.map(step => step.name).join(' · ') });
+  if (recent) choices.push({ id: 'recent', label: 'Reuse last successful custom profile', detail: recent.path });
+  choices.push({ id: 'custom', label: 'Choose a trusted JSON profile', detail: selection.reason || 'Use your own checks and requirement mapping.' });
+  const picked = await vscode.window.showQuickPick(choices, { title: 'Select verification checks', ignoreFocusOut: true });
+  if (!picked || !vscode.workspace.isTrusted) return;
+  if (picked.id === 'auto') return selection;
+  let filePath;
+  if (picked.id === 'recent') filePath = recent.path;
+  else {
+    const [file] = await vscode.window.showOpenDialog({ title: 'Select a trusted, independent Docker verification profile',
+      filters: { JSON: ['json'] }, canSelectMany: false }) || [];
+    if (!file || file.scheme !== 'file') return;
+    filePath = file.fsPath;
+  }
+  const raw = await readSource(filePath, sourceLimit);
+  const digest = hash(raw);
+  if (picked.id === 'recent' && recent.digest !== digest) {
+    throw new Error('The saved profile changed. Select its JSON file again to review it.');
+  }
+  const profile = validateProfile(parseBundle(raw), plan);
+  return { profile, recent: { path: filePath, digest } };
+}
 
 async function verifyBeforeWrite(prompt, bundle, destination, signal) {
   const cancel = { status: 'cancelled', success: false };
-  const [file] = await vscode.window.showOpenDialog({ title: 'Select a trusted, independent Docker verification profile',
-    filters: { JSON: ['json'] }, canSelectMany: false }) || [];
-  if (!file || file.scheme !== 'file') return cancel;
-  const profile = validateProfile(parseBundle(await readSource(file.fsPath, sourceLimit)), prepareSource(prompt, bundle));
+  const config = require('../services/configManager');
+  const storage = config.context?.globalState;
+  const selection = await selectProfile(prepareSource(prompt, bundle), signal, storage);
+  if (!selection) return cancel;
+  const { profile } = selection;
   const show = async content => vscode.window.showTextDocument(await vscode.workspace.openTextDocument({
     language: 'plaintext', content }), { preview: false });
-  await show(JSON.stringify(profile, null, 2));
+  const description = profile.suite ? ['Automatic checks leave individual requirements unverified.',
+    ...(selection.notes || []), ...(selection.tests || []), ''].join('\n') + '\n' : '';
+  const content = description + JSON.stringify(profile, null, 2);
+  const preview = await show(content);
   const verify = 'Run checks only';
   const local = 'Allow two local Ollama repairs';
   const remote = 'Allow two free xKiro repairs';
-  const config = require('../services/configManager');
   const target = config.getModelProvider() === 'xkiro' ? config.getCredentialTarget() : undefined;
   const options = [{ label: verify, detail: 'No model requests. The source and checks run inside the local container.' }];
   if (profile.editable.length) {
@@ -29,6 +64,9 @@ async function verifyBeforeWrite(prompt, bundle, destination, signal) {
     title: 'Run the displayed profile in ' + profile.image + '? No external container network or package downloads.',
     ignoreFocusOut: true });
   if (!choice || !vscode.workspace.isTrusted) return cancel;
+  if (preview.document.getText().replace(/\r\n/g, '\n') !== content.replace(/\r\n/g, '\n')) {
+    throw new Error('Verification preview changed. Review the original checks again.');
+  }
   const model = choice.label === local ? await vscode.window.showInputBox({ prompt: 'Exact installed local model and tag, e.g. qwen2.5:7b' }) : undefined;
   if (choice.label === local && !model) return cancel;
   const checked = await vscode.window.withProgress({ title: 'Isolated project verification',
@@ -60,16 +98,21 @@ async function verifyBeforeWrite(prompt, bundle, destination, signal) {
     return { status: 'failed', success: false, report: checked.report };
   }
   const plan = prepareSource(prompt, checked.bundle);
-  const display = [report, ...plan.files.map(file => '\n===== ' + file.path + ' =====\n' + file.content)].join('\n');
+  const display = [description + report, ...plan.files.map(file => '\n===== ' + file.path + ' =====\n' + file.content)].join('\n');
   const editor = await show(display);
   const save = 'Save Checked Files';
-  if (await vscode.window.showInformationMessage('All profile checks passed. Review the final source for ' + destination, save) !== save) return cancel;
+  const summary = profile.suite ? 'Detected checks passed. Individual requirements remain unverified.' : 'All profile checks passed.';
+  if (await vscode.window.showInformationMessage(summary + ' Review the final source for ' + destination, save) !== save) return cancel;
   signal?.throwIfAborted();
   if (!vscode.workspace.isTrusted || editor.document.getText().replace(/\r\n/g, '\n') !== display.replace(/\r\n/g, '\n')) {
     throw new Error('Review the unchanged candidate before publishing.');
   }
   const result = await publishSource(prompt, checked.bundle, destination, checked.digest, signal, checked.report);
-  void vscode.window.showInformationMessage('Isolated checks passed. See docs/source-plan.json for coverage and repairs.');
+  if (selection.recent && storage) {
+    try { await storage.update(recentKey, selection.recent); }
+    catch { void vscode.window.showWarningMessage('Project saved. Could not remember this profile.'); }
+  }
+  void vscode.window.showInformationMessage(summary + ' See docs/source-plan.json for coverage and repairs.');
   return result;
 }
 

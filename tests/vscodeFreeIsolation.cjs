@@ -6,7 +6,8 @@ const path = require('node:path');
 const { freeWriter, assertFree } = require('../src/delivery/freeKiro');
 const { proposeSource, prepareSource } = require('../src/delivery/sourcePlan');
 const { isolate } = require('../src/delivery/isolation');
-const { prompt, stack, contract } = require('./liveIsolation.cjs');
+const auto = process.env.SENTINEL_AUTO_TRIAL === 'harbor';
+const { prompt, stack, contract } = auto ? require('./isolation/harbor.cjs') : require('./liveIsolation.cjs');
 const model = 'qwen/qwen3-coder-plus:free';
 
 async function run() {
@@ -18,7 +19,7 @@ async function run() {
     await assertFree(model);
     await state('waiting for masked input');
     const key = (await vscode.window.showInputBox({ password: true, ignoreFocusOut: true,
-      title: 'CodeSentinel · Relay live test · free xKiro only',
+      title: 'CodeSentinel · ' + (auto ? 'Harbor' : 'Relay') + ' live test · free xKiro only',
       prompt: 'Paste the xKiro key and press Enter. One build plus at most two repairs. Key stays in memory.',
       placeHolder: 'xKiro API key' }))?.trim();
     if (!key) return state('cancelled');
@@ -29,7 +30,7 @@ async function run() {
       return send(system, { ...input, contract });
     };
     const bundle = await proposeSource(prompt, stack, async (raw, options) => {
-      const generated = await writer(options.systemPrompt +
+      const generated = await writer(auto ? options.systemPrompt + ' Follow the supplied HTTP, browser and file contract precisely.' : options.systemPrompt +
         ' Use exactly server.py and index.html as runnable source, no third-party dependencies. Additional README.md and test files are allowed. ' +
         'The independent acceptance suite requires the stated HTTP contract exactly. For login, registration, logout, create ticket and state changes, use accessible English buttons. ' +
         'Use a polished compact responsive work queue, filter and ticket detail with real actions. Return the JSON bundle only.', JSON.parse(raw));
@@ -37,8 +38,11 @@ async function run() {
     });
     const plan = prepareSource(prompt, bundle);
     await fs.writeFile(path.join(out, 'request.json'), JSON.stringify({ prompt, bundle, digest: plan.digest, model }));
-    const profile = JSON.parse(await fs.readFile(path.join(out, 'api.json'), 'utf8'));
-    await state('isolated verification', { calls });
+    const profile = auto ? (await require('../src/delivery/toolchains').recommend(plan)).profile :
+      JSON.parse(await fs.readFile(path.join(out, 'api.json'), 'utf8'));
+    if (!profile) return state('No compatible toolchain', { calls });
+    await fs.writeFile(path.join(out, 'selected.json'), JSON.stringify(profile));
+    await state('isolated verification', { calls, suite: profile.suite });
     const result = await isolate(prompt, bundle, profile, { writer, maxRepairs: 2 });
     await fs.writeFile(path.join(out, 'checked.json'), JSON.stringify({ prompt, bundle: result.bundle, report: result.report, digest: result.digest }));
     await state(result.status, { calls, reason: result.reason, steps: result.report.attempts.map(a => a.checks.map(c => c.status)) });

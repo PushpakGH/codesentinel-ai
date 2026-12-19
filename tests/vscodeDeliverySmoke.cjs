@@ -33,7 +33,24 @@ async function run() {
   const map = await readOperation('inspect_project', {}, dest);
   assert.equal(map.extensions['.go'], 1);
   assert.ok(!JSON.stringify(map).includes('package main'));
-  const message = 'Packaged MCP scope gate, zero provider requests, custom source handoff and repository map passed.';
+  let message = 'Packaged MCP scope gate, zero provider requests, custom source handoff and repository map passed.';
+  if (process.env.SENTINEL_AUTO_PROPOSAL) {
+    const { parseBundle } = require(path.join(ext.extensionPath, 'src/delivery/sourcePlan'));
+    const { recommend } = require(path.join(ext.extensionPath, 'src/delivery/toolchains'));
+    const { isolate } = require(path.join(ext.extensionPath, 'src/delivery/isolation'));
+    const request = parseBundle(await fs.readFile(process.env.SENTINEL_AUTO_PROPOSAL, 'utf8'));
+    const candidate = prepareSource(request.prompt, request.bundle);
+    const selection = await recommend(candidate);
+    assert.equal(selection.profile?.suite, 'python-web-v1');
+    const checked = await isolate(request.prompt, request.bundle, selection.profile);
+    assert.equal(checked.status, 'passed', checked.failure?.name);
+    assert.equal(checked.digest, candidate.digest);
+    const published = await publishSource(request.prompt, checked.bundle, path.join(root, 'checked-app'),
+      checked.digest, undefined, checked.report);
+    assert.equal(published.status, 'suite-passed');
+    assert.ok(published.report.coverage.every(row => row.status === 'unverified'));
+    message += ' Automatic Python web checks passed for ' + candidate.digest;
+  }
   if (process.env.CODESENTINEL_SMOKE_RESULT) await fs.writeFile(process.env.CODESENTINEL_SMOKE_RESULT, message);
   console.log(message);
 }

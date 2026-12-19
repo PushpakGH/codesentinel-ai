@@ -12,7 +12,8 @@ const protectedFile = /(?:^|[./_-])(?:__tests__|tests?|specs?|e2e|fixtures?|migr
 // Profiles come from a separate, explicit user choice, never a model response.
 // Checks carry coverage only when they invoke an independent read-only file.
 function validateProfile(input, plan) {
-  if (!only(input, ['version','image','steps','checks','editable']) || input.version !== 1 ||
+  if (!only(input, ['version','image','steps','checks','editable','suite']) || input.version !== 1 ||
+      (input.suite !== undefined && !/^(python|python-web|node|rust|go|static)-v1$/.test(input.suite)) ||
       typeof input.image !== 'string' || !Array.isArray(input.steps) || !input.steps.length || input.steps.length > 12 ||
       !Array.isArray(input.checks) || !input.checks.length || input.checks.length > 32 ||
       !Array.isArray(input.editable) || Buffer.byteLength(JSON.stringify(input)) > 1024 * 1024) {
@@ -45,7 +46,12 @@ function validateProfile(input, plan) {
     total += step.seconds;
     for (const id of step.requirements) covered.add(id);
   }
-  if (total > 420 || covered.size !== required.size) throw new Error('Cover every requirement within a total step budget of 420 seconds.');
+  if (input.suite !== undefined) {
+    if (typeof input.suite !== 'string' || covered.size || !input.steps.some(step => step.argv.some(arg => targets.has(arg)))) {
+      throw new Error('Toolchain suites run checks without asserting business requirement coverage.');
+    }
+  } else if (covered.size !== required.size) throw new Error('Cover every requirement with an independent check.');
+  if (total > 420) throw new Error('Limit isolated steps to 420 seconds in total.');
   return structuredClone(input);
 }
 
@@ -147,6 +153,7 @@ async function isolate(prompt, original, input, { signal = undefined, writer = u
   const finish = (status, reason = undefined) => ({
     status, reason, digest: plan.digest, bundle, report: {
       version: 1, status, reason, originalDigest: attempts[0].digest, finalDigest: plan.digest,
+      ...(profile.suite ? { suite: profile.suite, unverified: plan.requirements.map(item => item.id) } : {}),
       profileDigest: hash(JSON.stringify(profile)), image: runtime.id, attempts, repairs
     }
   });
@@ -191,4 +198,4 @@ async function isolate(prompt, original, input, { signal = undefined, writer = u
   }
 }
 
-module.exports = { validateProfile, applyRepair, isolate };
+module.exports = { validateProfile, applyRepair, isolate, protectedFile };

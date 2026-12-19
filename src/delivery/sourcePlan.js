@@ -72,7 +72,9 @@ async function proposeSource(prompt, stack, propose, signal = undefined, kit = [
       'No secrets, hidden paths, generated assets, shell actions, unimplemented placeholders or claims of verification. ' +
       'Enforce permissions on the server. Clear all private state when switching accounts or logging out. ' +
       'Validate inputs, preserve data, include failure states, and use the requested technology. ' +
-      'Tests must run on disposable storage and must never modify or delete user data.' });
+      'Tests must run on disposable storage and must never modify or delete user data. ' +
+      'For dependency-free projects use discoverable native tests (Python unittest test_*.py, Node node:test *.test.js, Go *_test.go, Rust #[test]). ' +
+      'Test simultaneous writes and account switching when applicable. Clear cached lists, details and history on logout.' });
   signal?.throwIfAborted();
   const bundle = parseBundle(raw);
   if (!bundle || typeof bundle !== 'object' || bundle.stack !== stack) throw new Error('The model changed the requested stack. No files written.');
@@ -91,7 +93,8 @@ async function publishSource(prompt, bundle, projectPath, approvedDigest, signal
     throw new Error('Verification belongs to a different or failing candidate.');
   }
   const report = verification ? { ...plan.report, verification,
-    coverage: plan.report.coverage.map(item => ({ ...item, status: 'profile-passed' })) } : plan.report;
+    coverage: verification.suite ? plan.report.coverage :
+      plan.report.coverage.map(item => ({ ...item, status: 'profile-passed' })) } : plan.report;
   const destination = await reservePath(projectPath);
   signal?.throwIfAborted();
   const stage = await fs.mkdtemp(path.join(path.dirname(destination), '.codesentinel-source-'));
@@ -108,7 +111,8 @@ async function publishSource(prompt, bundle, projectPath, approvedDigest, signal
     signal?.throwIfAborted();
     await fs.rename(stage, destination);
     moved = true;
-    return { status: verification ? 'profile-passed' : 'prepared', success: Boolean(verification), projectPath: destination, digest: plan.digest, report };
+    return { status: verification?.suite ? 'suite-passed' : verification ? 'profile-passed' : 'prepared',
+      success: Boolean(verification), projectPath: destination, digest: plan.digest, report };
   } finally {
     if (!moved) await fs.rm(stage, { recursive: true, force: true });
   }

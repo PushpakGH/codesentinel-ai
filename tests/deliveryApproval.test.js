@@ -13,7 +13,8 @@ jest.mock('vscode', () => ({
     showOpenDialog: jest.fn(), showQuickPick: jest.fn(), withProgress: jest.fn() },
   commands: { executeCommand: jest.fn() }
 }), { virtual: true });
-jest.mock('../src/services/configManager', () => ({ getModelProvider: () => 'auto' }));
+jest.mock('../src/services/configManager', () => ({ getModelProvider: () => 'auto',
+  context: { globalState: { get: jest.fn(), update: jest.fn() } } }));
 jest.mock('../src/delivery/container', () => ({
   resolveRuntime: async () => ({ id: 'synthetic-image' }), runContainer: jest.fn()
 }));
@@ -92,4 +93,33 @@ test('Docker verification requires a passing check and separate approval of the 
   const saved = JSON.parse(await fs.readFile(path.join(output, 'docs/source-plan.json'), 'utf8'));
   expect(saved.verification.finalDigest).toBe(result.digest);
   expect(saved.coverage[0].status).toBe('profile-passed');
+  const storage = require('../src/services/configManager').context.globalState;
+  expect(storage.update).toHaveBeenCalledTimes(1);
+  const ref = storage.update.mock.calls[0][1];
+  expect(Object.keys(ref).sort()).toEqual(['digest', 'path']);
+  storage.get.mockReturnValueOnce(ref);
+  await fs.appendFile(file, '\n');
+  await expect(reviewSource(prompt, proposal, path.join(root,'another'))).rejects.toThrow('saved profile changed');
+  expect(runContainer).toHaveBeenCalledTimes(3);
+});
+
+test('accepting detected checks never opens a file picker or sends model requests', async () => {
+  const { runContainer } = require('../src/delivery/container');
+  const proposal = { ...bundle, files: ['main.py','test_main.py'].map(path =>
+    ({ path, content: 'import unittest\n', requirements: ['R1'] })) };
+  const output = path.join(root, 'example');
+  vscode.window.showTextDocument.mockImplementation(async document => ({ document }));
+  vscode.window.showWarningMessage.mockResolvedValue('Verify in Docker');
+  vscode.window.showQuickPick.mockImplementation(async options => options[0]);
+  vscode.window.withProgress.mockImplementation((_, run) => run({ report: jest.fn() },
+    { onCancellationRequested: () => ({ dispose: jest.fn() }) }));
+  runContainer.mockImplementation(async (_runtime, _plan, profile) => ({
+    checks: profile.steps.map(s => ({ name: s.name, status: 'passed' }))
+  }));
+  vscode.window.showInformationMessage.mockResolvedValueOnce('Save Checked Files');
+  const result = await reviewSource(prompt, proposal, output);
+  expect(vscode.window.showOpenDialog).not.toHaveBeenCalled();
+  expect(result.status).toBe('suite-passed');
+  expect(result.report.verification.suite).toBe('python-v1');
+  expect(result.report.coverage[0].status).toBe('unverified');
 });
