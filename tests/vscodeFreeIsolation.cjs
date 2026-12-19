@@ -1,0 +1,51 @@
+// Optional VS Code extension-host trial. Only the masked input sees a key.
+// Run with a disposable profile. Never persist the key or provider responses.
+const vscode = require('vscode');
+const fs = require('node:fs/promises');
+const path = require('node:path');
+const { freeWriter, assertFree } = require('../src/delivery/freeKiro');
+const { proposeSource, prepareSource } = require('../src/delivery/sourcePlan');
+const { isolate } = require('../src/delivery/isolation');
+const { prompt, stack, contract } = require('./liveIsolation.cjs');
+const model = 'qwen/qwen3-coder-plus:free';
+
+async function run() {
+  const out = process.env.SENTINEL_TRIAL_DIR;
+  const state = async (phase, details = {}) => fs.writeFile(path.join(out, 'state.json'), JSON.stringify({ model, phase, ...details }));
+  let calls = 0;
+  try {
+    await state('catalog');
+    await assertFree(model);
+    await state('waiting for masked input');
+    const key = (await vscode.window.showInputBox({ password: true, ignoreFocusOut: true,
+      title: 'CodeSentinel · Relay live test · free xKiro only',
+      prompt: 'Paste the xKiro key and press Enter. One build plus at most two repairs. Key stays in memory.',
+      placeHolder: 'xKiro API key' }))?.trim();
+    if (!key) return state('cancelled');
+    const send = freeWriter(model, key);
+    const writer = async (system, input) => {
+      if (calls >= 3) throw new Error('Request budget reached');
+      await state('contacting free model', { calls: ++calls });
+      return send(system, { ...input, contract });
+    };
+    const bundle = await proposeSource(prompt, stack, async (raw, options) => {
+      const generated = await writer(options.systemPrompt +
+        ' Use exactly server.py and index.html as runnable source, no third-party dependencies. Additional README.md and test files are allowed. ' +
+        'The independent acceptance suite requires the stated HTTP contract exactly. For login, registration, logout, create ticket and state changes, use accessible English buttons. ' +
+        'Use a polished compact responsive work queue, filter and ticket detail with real actions. Return the JSON bundle only.', JSON.parse(raw));
+      return generated.text;
+    });
+    const plan = prepareSource(prompt, bundle);
+    await fs.writeFile(path.join(out, 'request.json'), JSON.stringify({ prompt, bundle, digest: plan.digest, model }));
+    const profile = JSON.parse(await fs.readFile(path.join(out, 'api.json'), 'utf8'));
+    await state('isolated verification', { calls });
+    const result = await isolate(prompt, bundle, profile, { writer, maxRepairs: 2 });
+    await fs.writeFile(path.join(out, 'checked.json'), JSON.stringify({ prompt, bundle: result.bundle, report: result.report, digest: result.digest }));
+    await state(result.status, { calls, reason: result.reason, steps: result.report.attempts.map(a => a.checks.map(c => c.status)) });
+  } catch (error) {
+    const msg = String(error.message);
+    await state('stopped', { calls, reason: /^(?:Free xKiro request|The catalog|Invalid, incomplete|Invalid source|Invalid registry|The model changed|Expected a single|Start a local Docker|Could not start the restricted|Use a separate|Use a complete|Repair unavailable|Free model verification)/.test(msg)
+      ? msg.slice(0, 150) : 'Local trial failed validation or connection. No fallback.' });
+  }
+}
+module.exports = { run };

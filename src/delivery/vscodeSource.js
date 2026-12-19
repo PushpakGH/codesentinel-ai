@@ -48,13 +48,15 @@ async function reviewSource(prompt, bundle, destination, signal) {
   const preview = await vscode.workspace.openTextDocument({ language: 'plaintext', content: text });
   await vscode.window.showTextDocument(preview, { preview: false });
   const action = 'Prepare Files';
-  const choice = await vscode.window.showWarningMessage('Review the proposed source before creating ' + destination +
-    '. No dependencies, scripts or tests will run.', action);
+  const verify = 'Verify in Docker';
+  const choice = await vscode.window.showWarningMessage('Review source for ' + destination +
+    '. Verify in Docker with an independent profile or prepare unverified files.', verify, action);
   signal?.throwIfAborted();
-  if (choice !== action) return { status: 'cancelled', success: false };
+  if (choice !== action && choice !== verify) return { status: 'cancelled', success: false };
   if (!vscode.workspace.isTrusted || preview.getText().replace(/\r\n/g, '\n') !== text.replace(/\r\n/g, '\n')) {
     throw new Error('Source preview changed. Review the proposal again.');
   }
+  if (choice === verify) return require('./vscodeIsolation').verifyBeforeWrite(prompt, bundle, destination, signal);
   return publishSource(prompt, bundle, destination, plan.digest, signal);
 }
 
@@ -85,7 +87,10 @@ async function customProject(prompt) {
         acceptance: scopeChange(prompt).requirements.map(({ id }) => ({ id, scenario: '' })) } }, null, 2);
       return vscode.window.showTextDocument(await vscode.workspace.openTextDocument({ language: 'json', content }));
     }
-    const provider = require('../services/configManager').getModelProvider();
+    const config = require('../services/configManager');
+    const provider = config.getModelProvider();
+    const target = provider === 'xkiro' ? config.getCredentialTarget() : undefined;
+    const free = target?.model?.endsWith(':free');
     if (provider === 'auto') throw new Error('Choose a specific provider before requesting custom source.');
     let kit = [];
     if (pick.id === 'kit') {
@@ -99,13 +104,26 @@ async function customProject(prompt) {
     }
     const send = 'Send Once';
     const data = kit.length ? 'brief, stack and displayed registry metadata' : 'brief and stack';
-    if (await vscode.window.showWarningMessage('Send the ' + data + ' to ' + provider + '? Pricing depends on the configured provider.', send) !== send) return;
-    if (require('../services/configManager').getModelProvider() !== provider) throw new Error('Provider changed. Review again.');
+    const pricing = free ? ' using ' + target.model + '? Only after a zero-price catalog check. No fallback.' :
+      '? Pricing depends on the configured provider.';
+    if (await vscode.window.showWarningMessage('Send the ' + data + ' to ' + provider + pricing, send) !== send) return;
+    if (config.getModelProvider() !== provider || (target && config.getCredentialTarget()?.model !== target.model)) {
+      throw new Error('Provider or model changed. Review again.');
+    }
     bundle = await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: 'Requesting source', cancellable: true },
       async (_, token) => {
         const controller = new AbortController();
         const listener = token.onCancellationRequested(() => controller.abort());
-        try { return await proposeSource(prompt, stack, proposeWithConfiguredProvider, controller.signal, kit); }
+        try {
+          let propose = proposeWithConfiguredProvider;
+          if (free) {
+            const key = await config.getApiKey(target);
+            if (!key) throw new Error('Configure the xKiro key with CodeSentinel: Configure API Key (Secure).');
+            const write = require('./freeKiro').freeWriter(target.model, key, controller.signal);
+            propose = async (raw, options) => (await write(options.systemPrompt, JSON.parse(raw))).text;
+          }
+          return await proposeSource(prompt, stack, propose, controller.signal, kit);
+        }
         finally { listener.dispose(); }
       });
   }

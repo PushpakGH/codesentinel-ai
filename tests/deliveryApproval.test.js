@@ -3,14 +3,20 @@ const path = require('node:path');
 const os = require('node:os');
 
 jest.mock('vscode', () => ({
+  ProgressLocation: { Notification: 15 },
   Uri: { file: value => value }, Range: class {}, WorkspaceEdit: class {
     constructor() { this.edits = []; }
     replace(uri, range, content) { this.edits.push({ uri, content }); }
   },
   workspace: { isTrusted: true, openTextDocument: jest.fn(), applyEdit: jest.fn() },
-  window: { showWorkspaceFolderPick: jest.fn(), showInformationMessage: jest.fn(), showTextDocument: jest.fn(), showWarningMessage: jest.fn() },
+  window: { showWorkspaceFolderPick: jest.fn(), showInformationMessage: jest.fn(), showTextDocument: jest.fn(), showWarningMessage: jest.fn(),
+    showOpenDialog: jest.fn(), showQuickPick: jest.fn(), withProgress: jest.fn() },
   commands: { executeCommand: jest.fn() }
 }), { virtual: true });
+jest.mock('../src/services/configManager', () => ({ getModelProvider: () => 'auto' }));
+jest.mock('../src/delivery/container', () => ({
+  resolveRuntime: async () => ({ id: 'synthetic-image' }), runContainer: jest.fn()
+}));
 const vscode = require('vscode');
 const { reviewChange, reviewSource } = require('../src/delivery/vscodeSource');
 const { hash } = require('../src/delivery/snapshot');
@@ -59,4 +65,31 @@ test('a declined custom source preview creates no project', async () => {
   const output = path.join(root, 'example');
   expect((await reviewSource(prompt, proposal, output)).status).toBe('cancelled');
   expect(await fs.readdir(root)).toEqual(['main.py']);
+});
+
+test('Docker verification requires a passing check and separate approval of the final source', async () => {
+  const { runContainer } = require('../src/delivery/container');
+  const proposal = { ...bundle, files: [{ path: 'main.py', content: original, requirements: ['R1'] }] };
+  const output = path.join(root, 'example');
+  const file = path.join(root, 'check.json');
+  await fs.writeFile(file, JSON.stringify({ version: 1, image: 'python:3.12-slim', editable: [],
+    steps: [{ name: 'check', argv: ['python','/input/checks/check.py'], seconds: 10, requirements: ['R1'] }],
+    checks: [{ path: 'check.py', content: 'assert True' }] }));
+  vscode.window.showOpenDialog.mockResolvedValue([{ scheme: 'file', fsPath: file }]);
+  vscode.window.showTextDocument.mockImplementation(async document => ({ document }));
+  vscode.window.showWarningMessage.mockResolvedValue('Verify in Docker');
+  vscode.window.showQuickPick.mockImplementation(async options => options[0]);
+  vscode.window.withProgress.mockImplementation((_, run) => run({ report: jest.fn() },
+    { onCancellationRequested: () => ({ dispose: jest.fn() }) }));
+  runContainer.mockResolvedValueOnce({ checks: [], failure: { name: 'check', diagnostic: 'test failed' } })
+    .mockResolvedValue({ checks: [{ name: 'check', status: 'passed' }] });
+  vscode.window.showInformationMessage.mockResolvedValueOnce(undefined).mockResolvedValueOnce('Save Checked Files');
+  expect((await reviewSource(prompt, proposal, output)).status).toBe('failed');
+  expect((await reviewSource(prompt, proposal, output)).status).toBe('cancelled');
+  await expect(fs.stat(output)).rejects.toMatchObject({ code: 'ENOENT' });
+  const result = await reviewSource(prompt, proposal, output);
+  expect(result.status).toBe('profile-passed');
+  const saved = JSON.parse(await fs.readFile(path.join(output, 'docs/source-plan.json'), 'utf8'));
+  expect(saved.verification.finalDigest).toBe(result.digest);
+  expect(saved.coverage[0].status).toBe('profile-passed');
 });

@@ -13,8 +13,8 @@ const definitions = [
   })),
   {
     name: 'prepare_source',
-    description: 'Propose text source for any stack in a NEW folder. Requires VS Code review. Use scope_change IDs, complete files and an acceptance scenario per ID. No execution.',
-    annotations: { destructiveHint: false, openWorldHint: false },
+    description: 'Propose text source for any stack in a NEW folder. Requires VS Code review. Use scope_change IDs, complete files and an acceptance scenario per ID. Only the user can select independent Docker checks and authorize repairs.',
+    annotations: { destructiveHint: false, openWorldHint: true },
     inputSchema: { type: 'object', required: ['projectPath', 'prompt', 'bundle'], properties: {
       projectPath: { type: 'string', maxLength: 1024 }, prompt: { type: 'string', maxLength: 6000 },
       bundle: { type: 'object', required: ['stack','files','acceptance'], properties: {

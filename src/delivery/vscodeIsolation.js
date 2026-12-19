@@ -1,0 +1,76 @@
+const vscode = require('vscode');
+const { readSource } = require('../review/sources');
+const { parseBundle, prepareSource, publishSource, sourceLimit } = require('./sourcePlan');
+const { isolate, validateProfile } = require('./isolation');
+const { localWriter } = require('./offlineModel');
+const { freeWriter } = require('./freeKiro');
+
+async function verifyBeforeWrite(prompt, bundle, destination, signal) {
+  const cancel = { status: 'cancelled', success: false };
+  const [file] = await vscode.window.showOpenDialog({ title: 'Select a trusted, independent Docker verification profile',
+    filters: { JSON: ['json'] }, canSelectMany: false }) || [];
+  if (!file || file.scheme !== 'file') return cancel;
+  const profile = validateProfile(parseBundle(await readSource(file.fsPath, sourceLimit)), prepareSource(prompt, bundle));
+  const show = async content => vscode.window.showTextDocument(await vscode.workspace.openTextDocument({
+    language: 'plaintext', content }), { preview: false });
+  await show(JSON.stringify(profile, null, 2));
+  const verify = 'Run checks only';
+  const local = 'Allow two local Ollama repairs';
+  const remote = 'Allow two free xKiro repairs';
+  const config = require('../services/configManager');
+  const target = config.getModelProvider() === 'xkiro' ? config.getCredentialTarget() : undefined;
+  const options = [{ label: verify, detail: 'No model requests. The source and checks run inside the local container.' }];
+  if (profile.editable.length) {
+    options.push({ label: local, detail: 'Send selected source and failure details to local Ollama.' });
+    if (target?.model?.endsWith(':free')) options.push({ label: remote,
+      detail: 'Send selected source, scenarios and diagnostics to ' + target.model + ' after a zero-price catalog check. No fallback.' });
+  }
+  const choice = await vscode.window.showQuickPick(options, {
+    title: 'Run the displayed profile in ' + profile.image + '? No external container network or package downloads.',
+    ignoreFocusOut: true });
+  if (!choice || !vscode.workspace.isTrusted) return cancel;
+  const model = choice.label === local ? await vscode.window.showInputBox({ prompt: 'Exact installed local model and tag, e.g. qwen2.5:7b' }) : undefined;
+  if (choice.label === local && !model) return cancel;
+  const checked = await vscode.window.withProgress({ title: 'Isolated project verification',
+    location: vscode.ProgressLocation.Notification, cancellable: true }, async (progress, token) => {
+    const abort = new AbortController();
+    const cancelRun = () => abort.abort();
+    const listener = token.onCancellationRequested(cancelRun);
+    signal?.addEventListener('abort', cancelRun, { once: true });
+    try {
+      signal?.throwIfAborted();
+      let writer;
+      if (model) writer = await localWriter(model, abort.signal);
+      if (choice.label === remote) {
+        const key = await config.getApiKey(target);
+        if (!key) throw new Error('Configure the xKiro key with CodeSentinel: Configure API Key (Secure).');
+        writer = freeWriter(target.model, key, abort.signal);
+      }
+      return await isolate(prompt, bundle, profile, { writer, maxRepairs: writer ? 2 : 0,
+        signal: abort.signal, onProgress: message => progress.report({ message }) });
+    } finally {
+      listener.dispose();
+      signal?.removeEventListener('abort', cancelRun);
+    }
+  });
+  const report = JSON.stringify(checked.report, null, 2);
+  if (checked.status !== 'passed') {
+    await show(report + '\n\n' + checked.failure.diagnostic);
+    void vscode.window.showWarningMessage('Isolated verification failed. No files were published.');
+    return { status: 'failed', success: false, report: checked.report };
+  }
+  const plan = prepareSource(prompt, checked.bundle);
+  const display = [report, ...plan.files.map(file => '\n===== ' + file.path + ' =====\n' + file.content)].join('\n');
+  const editor = await show(display);
+  const save = 'Save Checked Files';
+  if (await vscode.window.showInformationMessage('All profile checks passed. Review the final source for ' + destination, save) !== save) return cancel;
+  signal?.throwIfAborted();
+  if (!vscode.workspace.isTrusted || editor.document.getText().replace(/\r\n/g, '\n') !== display.replace(/\r\n/g, '\n')) {
+    throw new Error('Review the unchanged candidate before publishing.');
+  }
+  const result = await publishSource(prompt, checked.bundle, destination, checked.digest, signal, checked.report);
+  void vscode.window.showInformationMessage('Isolated checks passed. See docs/source-plan.json for coverage and repairs.');
+  return result;
+}
+
+module.exports = { verifyBeforeWrite };

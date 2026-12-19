@@ -6,7 +6,7 @@
 
 ## Implementation checkpoint
 
-**Project Builder now has two paths.** The built-in starters keep their locked install, compiler, startup and optional browser/database checks. **Any stack · custom source** accepts reviewed UTF-8 source files in a user-specified stack. The host prepares the files and records unverified scenarios. A developer must decide which commands to run and where to run them. This path offers no automatic production or deployment guarantee.
+**Project Builder now has two paths.** The built-in starters keep their locked install, compiler, startup and optional browser/database checks. **Any stack · custom source** accepts reviewed UTF-8 source files in a user-specified stack. Choose **Prepare Files** for an unverified proposal or **Verify in Docker** to check a new app and optionally repair failures before saving it.
 
 ### How to use it
 
@@ -29,6 +29,37 @@ Example for a deliberately small developer-provided proposal
 ```
 
 Use `scope` for actual ID assignments. The host accepts up to 100 brief clauses, 120 files and 1 MiB of JSON. Hidden files, special filesystem targets, dependencies under node_modules, binary output and large generated assets are out of scope. The text matcher is conservative. Review false positives and missed semantics. An ID-to-file mapping alone proves no behavior.
+
+### Independent checks and repair
+
+Use a trusted local Linux image containing the full offline toolchain, /bin/sh, cp and sleep. Select a separate JSON profile in the source review. Inspect the image, checks and editable files. The profile is a developer decision. The app writer and MCP caller cannot set it. For the Python greeting above, save this as `profile.json`.
+
+```json
+{
+  "version": 1,
+  "image": "python:3.12-slim",
+  "editable": ["hello.py"],
+  "checks": [{"path":"expect.py","content":"import subprocess\nassert subprocess.check_output(['python','hello.py']).strip() == b'Hello'\n"}],
+  "steps": [
+    {"name":"Compile","argv":["python","-m","py_compile","hello.py"],"seconds":15,"requirements":[]},
+    {"name":"Greeting","argv":["python","-I","/input/checks/expect.py"],"seconds":10,"requirements":["R1"]}
+  ]
+}
+```
+
+Run checks only by default. The CLI writes a new JSON candidate and report. A failed check returns exit code 1. Infrastructure failures stop the run. Use a new output path for each trial. CLI `create` accepts reviewed source and always marks it unverified. In VS Code, **Save Checked Files** binds the passing profile and final source digest to the new project's report after another review.
+
+```powershell
+node src/delivery/cli.js isolate proposal.json profile.json checked.json
+node src/delivery/cli.js isolate proposal.json profile.json repaired.json --repair qwen2.5:7b
+node tests/smokeIsolation.cjs --rust
+```
+
+- A profile declares up to 12 ordered commands with a combined 420-second budget. Map every ID to a step referencing a separate check file. Verify the assertions yourself. Code and tests share a container, so a malicious app could interfere with checks. Receipts record hashes and exit outcomes. They establish only what the checks exercised.
+- The runner resolves a local image ID once. Each attempt gets a fresh non-root [Docker container](https://docs.docker.com/reference/cli/docker/container/run/) with [loopback only](https://docs.docker.com/engine/network/drivers/none/), read-only inputs, [temporary storage](https://docs.docker.com/engine/storage/tmpfs/), CPU, memory, process and output limits. It never pulls dependencies or retries on the host. Use a trusted dedicated engine without sensitive image contents. Review [Docker security considerations](https://docs.docker.com/engine/security/) before running unknown code. This shares a Linux kernel and does not provide VM isolation.
+- Repairs are opt-in. The UI and CLI allow up to two attempts. The writer receives selected numbered source, related scenarios and a bounded diagnostic. Treat all profile data as potentially visible to the writer through errors. Keep real secrets and production data out. The host rejects changes outside the supplied ranges and protected files, reruns every step and stops on repeated identical failures, unchanged candidates or invalid responses. Large files need a recognizable file and line location.
+- CLI repair uses an installed local Ollama tag with [structured outputs](https://docs.ollama.com/capabilities/structured-outputs). VS Code also offers explicitly selected xKiro `:free` models. Custom source generation and repair on that route check the catalog for free access and zero input/output prices before sending, require the requested model in the response and never fall back. Other configured providers may charge.
+- For the Relay trial, build the optional browser toolchain from `tests/isolation/Dockerfile` with the tag `codesentinel-relay-check:1` and run `node tests/checkRelay.cjs proposal.json new-output-folder`. This test uses specific Relay DOM IDs and an HTTP contract. Adapt them for a different design. Keep the independent checks outside the writer's editable set. The output includes three synthetic screenshots, proposal, profile and evidence. The Rust smoke additionally needs the local `rust:1-bookworm` image.
 
 ### Tools for other agents
 
@@ -53,7 +84,7 @@ For a local kit use a JSON array of objects with `origin`, `license` and `item`.
 
 The architecture borrows bounded retrieval from [Aider's repository map](https://aider.chat/docs/repomap.html), separates the workspace from the writer as in [OpenHands](https://docs.openhands.dev/sdk/arch/overview), and uses [mini-SWE-agent](https://github.com/SWE-agent/mini-swe-agent) as a useful minimal baseline. The unsandboxed editor keeps arbitrary execution outside the model interface. Guruji's decision and evidence workflow informed the local receipts. Independent outcome checks follow [Anthropic's evaluation guidance](https://www.anthropic.com/engineering/demystifying-evals-for-ai-agents). For production, assess deployment configuration, threat model, dependencies, operational recovery and vulnerability response per target using the [NIST SSDF](https://csrc.nist.gov/projects/ssdf).
 
-**Remaining gates** include process isolation for untrusted projects, end-to-end tests on existing MERN workflows, reliable per-route usage detection, visual approval of real rendered imports, multi-turn custom repair, a resumable run journal and comparative trials. The following research, measured baseline and proposed milestones are historical or forward-looking. See [the handoff](../HANDOFF.md) for current results.
+**Remaining gates** include trusted reusable toolchain profiles, checks outside the candidate process boundary, isolated existing-repository changes, end-to-end tests on existing MERN workflows, reliable per-route usage detection, visual approval of real rendered imports, a resumable run journal and comparative trials. The following research, measured baseline and proposed milestones are historical or forward-looking. See [the handoff](../HANDOFF.md) for current results.
 
 ## Decision
 

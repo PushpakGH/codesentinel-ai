@@ -1,5 +1,6 @@
 // @ts-check
 const path = require('node:path');
+const fs = require('node:fs/promises');
 const { readSource } = require('../review/sources');
 const { shortlist } = require('./kit');
 const { readOperation, serve, scopeChange } = require('./operations');
@@ -15,6 +16,30 @@ async function main(argv) {
   if (action === 'mcp') { await serve(directory); return; }
   if (action === 'search') return shortlist(JSON.parse(await readSource(directory, 8 * 1024 * 1024)), args.join(' '));
   if (action === 'inspect') return readOperation('inspect_project', { query: args.join(' ') }, directory);
+  if (action === 'isolate') {
+    const [profilePath, reportPath, flag, model] = args;
+    if (!reportPath || !(args.length === 2 || (args.length === 4 && flag === '--repair' && model))) {
+      throw new Error('Use isolate PROPOSAL PROFILE RESULT [--repair LOCAL_MODEL:TAG].');
+    }
+    const { prompt, bundle } = parseBundle(await readSource(directory, sourceLimit));
+    const profile = parseBundle(await readSource(path.resolve(profilePath), sourceLimit));
+    const controller = new AbortController();
+    const cancel = () => controller.abort();
+    process.once('SIGINT', cancel);
+    try {
+      const writer = model ? await require('./offlineModel').localWriter(model, controller.signal) : undefined;
+      const result = await require('./isolation').isolate(prompt, bundle, profile, {
+        writer, signal: controller.signal, maxRepairs: writer ? 2 : 0, onProgress: msg => process.stderr.write(msg + '\n')
+      });
+      const { report, status, failure } = result;
+      await fs.writeFile(path.resolve(reportPath), JSON.stringify({ prompt, bundle: result.bundle, report, digest: result.digest }) + '\n',
+        { flag: 'wx', mode: 0o600 });
+      if (status !== 'passed') process.exitCode = 1;
+      return { report, failure };
+    } finally {
+      process.off('SIGINT', cancel);
+    }
+  }
   if (action === 'check' && args.length === 1) {
     const result = await checkReceipt(directory, parseBundle(await readSource(path.resolve(args[0]), sourceLimit)));
     if (!result.current || result.recorded !== 'passed') process.exitCode = 1;
@@ -30,7 +55,7 @@ async function main(argv) {
     if (action === 'preview') return prepareSource(prompt, bundle);
     if (args.length === 2) return publishSource(prompt, bundle, path.resolve(args[0]), args[1]);
   }
-  throw new Error('Use inspect DIR, scope BRIEF, mcp DIR, search KIT QUERY, preview FILE, create FILE DESTINATION DIGEST, check DIR RECEIPT or verify DIR R1 -- EXECUTABLE ARGS...');
+  throw new Error('Use inspect DIR, scope BRIEF, mcp DIR, search KIT QUERY, preview FILE, isolate FILE PROFILE RESULT [--repair MODEL:TAG], create FILE DESTINATION DIGEST, check DIR RECEIPT or verify DIR R1 -- EXECUTABLE ARGS...');
 }
 
 if (require.main === module) {
