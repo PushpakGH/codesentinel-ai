@@ -3,6 +3,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { validateProfile, protectedFile } = require('./isolation');
 const { resolveRuntime } = require('./container');
+const { environment } = require('./environments');
+const { journey } = require('./journeys');
 
 // These are extension assets. Never take a tool, image, check path or script
 // from package scripts, a README, the requested stack string or a model.
@@ -36,16 +38,42 @@ function detect(plan, browser = false) {
       names.some(name => /(?:^|\/)(?:pom\.xml|build\.gradle|Cargo\.toml|.+\.(?:java|rb|php|tsx?|jsx|csproj))$/i.test(name))) {
     return skip('Mixed or unsupported toolchains need a trusted profile.');
   }
+  let env;
+  try { env = environment(plan); }
+  catch (error) { return skip(error.message); }
+  if (env && !(python && env.kind === 'python' || node && env.kind === 'node')) {
+    return skip('Dependency manifest does not match the detected toolchain.');
+  }
   const build = (id, tests, checks, steps, editable, notes = []) => {
     if (steps.some(s => s.argv.length > 64)) return skip('Too many files for the built-in suite.');
     const profile = { version: 1, suite: id + '-v1', image: images[id], checks: checks.map(check), steps,
       editable: files.filter(f => !f.registry && !protectedFile.test(f.path) && !tests.includes(f.path) &&
         editable.test(f.path)).map(f => f.path).sort() };
+    if (env) {
+      profile.image = env.image;
+      const pythonDeps = env.kind === 'python';
+      const verifier = pythonDeps ? 'packages.py' : 'packages.cjs';
+      profile.checks.push(check(verifier), { path: 'pins.json', content: JSON.stringify(env.packages) });
+      profile.steps.unshift(step('Check dependency versions', pythonDeps ?
+        ['python','-I',script(verifier)] : ['node',script(verifier)], 15));
+      notes.push('Prepared environment ' + env.image + ' · ' + env.setup);
+    }
+    if (id === 'static' || id === 'python-web') {
+      let actions;
+      try { actions = journey(plan); } catch (error) { return skip(error.message); }
+      if (actions.steps.length) {
+        profile.checks.push(check('journey.py'), { path: 'journey.json', content: JSON.stringify(actions) });
+        const last = profile.steps[profile.steps.length - 1];
+        last.name = 'Browser journeys and responsive layout';
+        last.seconds = 150;
+        notes.push('Journey · ' + actions.steps.join(' → '));
+      } else notes.push('Initial page only. No supported journey controls or native components detected.');
+    }
     return { profile: validateProfile(profile, plan), tests, notes };
   };
   if (site) return build('static', [], ['web.py'], [
     step('Responsive browser', ['python','-I',script('web.py'),'static','browser'], 60)
-  ], /\.(?:html|css|m?js)$/, ['Serve the document root locally inside Chromium. No account or API tests.']);
+  ], /\.(?:html|css|m?js)$/, ['Serve the document root locally inside Chromium. No independent API tests.']);
   if (go) {
     const tests = names.filter(name => name.endsWith('_test.go'));
     const module = files.find(file => file.path === 'go.mod');
@@ -58,12 +86,12 @@ function detect(plan, browser = false) {
     ], /\.go$/, ['Offline module build and package tests. No browser checks.']);
   }
   if (python) {
-    if (names.some(name => /(?:^|\/)(?:requirements.*\.txt|pyproject\.toml|setup\.py|Pipfile|pytest\.ini|conftest\.py)$/.test(name)) ||
+    if (names.some(name => name !== 'requirements.txt' && /(?:^|\/)(?:requirements.*\.txt|pyproject\.toml|setup\.py|Pipfile|pytest\.ini|conftest\.py)$/.test(name)) ||
         files.some(file => file.path.endsWith('.py') && /^(?:from|import)\s+pytest\b/m.test(file.content))) {
       return skip('Python dependency or pytest configuration requires a prepared profile.');
     }
     const tests = names.filter(name => pyTest.test(name));
-    const entries = files.filter(file => server.test(file.path) && /\b(?:http\.server|HTTPServer|ThreadingHTTPServer)\b/.test(file.content));
+    const entries = files.filter(file => server.test(file.path) && /\b(?:http\.server|HTTPServer|ThreadingHTTPServer|Flask)\b/.test(file.content));
     if (entries.length > 1) return skip('Multiple Python web entry points require an explicit profile.');
     const web = entries.length === 1 && names.includes('index.html');
     if (!web && !tests.length) return skip('No Python unittest files or supported HTML service found.');
@@ -79,15 +107,13 @@ function detect(plan, browser = false) {
         ['python','-I',script('web.py'),entries[0].path, ...(browser ? ['browser'] : [])], 60));
       if (!browser) notes.push('Browser checks skipped. Install the optional Python web image for Chromium.');
     } else notes.push('No supported Python HTML service detected. HTTP and browser checks skipped.');
+    if (web && !browser && (env || plan.files.some(f => f.registry || /data-cs\s*=/.test(f.content)))) {
+      return skip('The proposed web application requires its local browser image. No reduced verification.');
+    }
     return build(web && browser ? 'python-web' : 'python', tests, checks, steps, /\.(?:py|js|html|css)$/, notes);
   }
   if (node) {
     if (names.some(name => name.endsWith('/package.json'))) return skip('Nested Node packages require an explicit profile.');
-    const manifest = JSON.parse(files.find(f => f.path === 'package.json')?.content ?? '{}');
-    if (!manifest || typeof manifest !== 'object' || Array.isArray(manifest) || manifest.workspaces ||
-        ['dependencies','devDependencies','peerDependencies','optionalDependencies'].some(k => Object.keys(manifest[k] ?? {}).length)) {
-      return skip('Use a prepared image profile for Node dependencies or workspaces.');
-    }
     const sources = names.filter(name => js.test(name));
     const tests = sources.filter(name => nodeTest.test(name));
     if (!tests.length || files.some(file => nodeTest.test(file.path) && !file.content.includes('node:test'))) {
@@ -114,6 +140,8 @@ function detect(plan, browser = false) {
 async function recommend(plan, signal = undefined, resolve = resolveRuntime) {
   const choice = detect(plan, true);
   if (choice.profile?.suite !== 'python-web-v1') return choice;
+  if (choice.profile.image !== images['python-web'] ||
+      choice.profile.checks.some(file => file.path === 'journey.json')) return choice;
   try {
     await resolve(choice.profile.image, signal);
     return choice;

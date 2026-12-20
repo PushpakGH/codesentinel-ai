@@ -42,9 +42,20 @@ async function run() {
     const candidate = prepareSource(request.prompt, request.bundle);
     const selection = await recommend(candidate);
     assert.equal(selection.profile?.suite, 'python-web-v1');
-    const checked = await isolate(request.prompt, request.bundle, selection.profile);
+    const { runContainer } = require(path.join(ext.extensionPath, 'src/delivery/container'));
+    const shots = new Map();
+    const journey = selection.profile.checks.some(c => c.path === 'journey.json');
+    const run = journey ? (...args) => runContainer(...args, undefined, (width, data) => shots.set(width, data)) : runContainer;
+    const checked = await isolate(request.prompt, request.bundle, selection.profile, { run });
     assert.equal(checked.status, 'passed', checked.failure?.name);
     assert.equal(checked.digest, candidate.digest);
+    if (journey) {
+      assert.deepEqual([...shots.keys()], [390,768,1440]);
+      for (const data of shots.values()) assert.ok(data.startsWith('/9j/'));
+      const { previewPanel } = require(path.join(ext.extensionPath, 'src/delivery/vscodeIsolation'));
+      assert.ok(previewPanel(shots));
+      message += ' Captured previews at 390, 768 and 1440 px.';
+    }
     const published = await publishSource(request.prompt, checked.bundle, path.join(root, 'checked-app'),
       checked.digest, undefined, checked.report);
     assert.equal(published.status, 'suite-passed');

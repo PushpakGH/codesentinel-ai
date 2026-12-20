@@ -6,6 +6,15 @@ const { proposeWithConfiguredProvider } = require('../builder/projectSpec');
 const { scopeChange } = require('./operations');
 const { checkTargets } = require('./workspaceChange');
 const { shortlist } = require('./kit');
+const { planChange, verifyChange, assertCurrent } = require('./repository');
+
+function checkSaved(root, files) {
+  const included = new Set(files.map(name => path.resolve(root, name).toLowerCase()));
+  if ((vscode.workspace.textDocuments || []).some(doc =>
+    doc.isDirty && doc.uri.scheme === 'file' && included.has(doc.uri.fsPath.toLowerCase()))) {
+    throw new Error('Save pending project edits before comparing the two versions.');
+  }
+}
 
 async function reviewChange(prompt, bundle) {
   const plan = prepareSource(prompt, bundle);
@@ -26,7 +35,35 @@ async function reviewChange(prompt, bundle) {
   }
   const action = 'Apply Unsaved Edits';
   const detail = plan.report.coverage.map((row, i) => row.id + ' · ' + plan.requirements[i].phrase + '\n' + row.scenario).join('\n');
-  if (await vscode.window.showWarningMessage('Apply reviewed changes? Tests have not run.', { modal: true, detail }, action) !== action) return;
+  const compare = 'Verify in Docker';
+  const choice = await vscode.window.showWarningMessage('Compare saved and proposed code or apply untested changes?',
+    { modal: true, detail }, compare, action);
+  if (!vscode.workspace.isTrusted || (choice !== action && choice !== compare)) return;
+  if (choice === compare) {
+    const change = await planChange(root, prompt, bundle);
+    checkSaved(root, change.summary.files);
+    const start = 'Run Both Versions';
+    if (await vscode.window.showWarningMessage('Run the same offline checks on both versions?', {
+      modal: true, detail: JSON.stringify(change.summary, null, 2) }, start) !== start || !vscode.workspace.isTrusted) return;
+    const result = await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification,
+      title: 'Comparing isolated project versions', cancellable: true }, async (progress, token) => {
+      const controller = new AbortController();
+      const listener = token.onCancellationRequested(() => controller.abort());
+      try {
+        return await verifyChange(root, change, { signal: controller.signal, onProgress: message => progress.report({ message }) });
+      } finally { listener.dispose(); }
+    });
+    await vscode.window.showTextDocument(await vscode.workspace.openTextDocument({
+      language: 'json', content: JSON.stringify(result, null, 2) }), { preview: false });
+    if (result.status !== 'change-passed') {
+      void vscode.window.showWarningMessage(result.status + ' · ' + result.failedCheck + '. No edits applied.');
+      return;
+    }
+    if (await vscode.window.showWarningMessage('Both versions passed the displayed checks. Apply the reviewed edits?',
+      { modal: true, detail }, action) !== action) return;
+    await assertCurrent(root, change.digest);
+    checkSaved(root, change.summary.files);
+  }
   await checkTargets(root, plan.files);
   const edit = new vscode.WorkspaceEdit();
   for (const { doc, version, item, proposed, after } of inputs) {
@@ -92,7 +129,7 @@ async function customProject(prompt) {
     const target = provider === 'xkiro' ? config.getCredentialTarget() : undefined;
     const free = target?.model?.endsWith(':free');
     if (provider === 'auto') throw new Error('Choose a specific provider before requesting custom source.');
-    let kit = [];
+    let kit = [], required = [];
     if (pick.id === 'kit') {
       const [file] = await vscode.window.showOpenDialog({ filters: { JSON: ['json'] }, canSelectMany: false }) || [];
       if (!file || file.scheme !== 'file') return;
@@ -101,6 +138,24 @@ async function customProject(prompt) {
       if (!candidates.length) throw new Error('No registry matches. Refine the description or choose another registry.');
       const preview = await vscode.workspace.openTextDocument({ language: 'json', content: JSON.stringify(candidates, null, 2) });
       await vscode.window.showTextDocument(preview, { preview: true });
+      const selected = await vscode.window.showQuickPick(candidates.map(item => ({
+        label: item.name, detail: item.description
+      })), { canPickMany: true, title: 'Require selected items · leave empty to let the model choose from the shortlist',
+        ignoreFocusOut: true });
+      if (!selected) return;
+      required = selected.map(item => item.label);
+    } else {
+      const catalog = require('../registry/webKit').webKit(stack);
+      const matches = shortlist(catalog, prompt);
+      if (matches.length) {
+        const selected = await vscode.window.showQuickPick(matches.map(item => ({
+          label: item.name, detail: item.description, picked: true
+        })), { canPickMany: true, title: 'Require these native web components · clear selections for custom markup',
+          ignoreFocusOut: true });
+        if (!selected) return;
+        required = selected.map(item => item.label);
+        kit = catalog.filter(entry => required.includes(entry.item.name));
+      }
     }
     const send = 'Send Once';
     const data = kit.length ? 'brief, stack and displayed registry metadata' : 'brief and stack';
@@ -122,7 +177,7 @@ async function customProject(prompt) {
             const write = require('./freeKiro').freeWriter(target.model, key, controller.signal);
             propose = async (raw, options) => (await write(options.systemPrompt, JSON.parse(raw))).text;
           }
-          return await proposeSource(prompt, stack, propose, controller.signal, kit);
+          return await proposeSource(prompt, stack, propose, controller.signal, kit, required);
         }
         finally { listener.dispose(); }
       });

@@ -89,7 +89,7 @@ async function removeContainer(prefix, name) {
 
 // All paths are validated by prepareSource and validateProfile before entry.
 // Every attempt gets new tmpfs storage. No persistent volumes or host sockets.
-async function runContainer(runtime, plan, profile, signal, progress = (_message) => {}, onOutput = undefined) {
+async function runContainer(runtime, plan, profile, signal, progress = (_message) => {}, onOutput = undefined, onPreview = undefined) {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'codesentinel-isolated-'));
   const input = path.join(dir, 'input');
   const config = path.join(dir, 'config');
@@ -116,6 +116,16 @@ async function runContainer(runtime, plan, profile, signal, progress = (_message
       if (exit) return { checks, failure: { name: step.name, exit, diagnostic: diagnostic(stdout + '\n' + stderr) } };
       // Optional in-process test observer. Profiles cannot enable it or supply output paths.
       if (onOutput) await onOutput(step.name, stdout);
+    }
+    // Optional local previews are never part of the diagnostic or provider input.
+    // Read fixed files only on a passing attempt. Oversize images are skipped.
+    if (onPreview) {
+      for (const width of [390, 768, 1440]) {
+        try {
+          const shot = await client([...prefix,'exec',name,'base64','-w','0','/tmp/journey-' + width + '.jpg'], signal, 5000);
+          if (!shot.exit) onPreview(width, shot.stdout);
+        } catch { signal?.throwIfAborted(); }
+      }
     }
     return { checks };
   } finally {

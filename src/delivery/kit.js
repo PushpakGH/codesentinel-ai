@@ -40,9 +40,11 @@ function shortlist(kit, query) {
       throw new Error('Choose unique registry names and public descriptions without credentials.');
     }
     entries.set(name, entry);
-    index.add({ name, description: description.slice(0, 300) });
+    // Keep example markup, placeholder text and CSS out of native matching.
+    const summary = entry.origin === 'local:codesentinel/web' ? description.split('<cs-')[0] : description;
+    index.add({ name, description: summary.slice(0, 300) });
   }
-  const hits = index.search(query, { prefix: true, boost: { name: 4 } }).slice(0, 6);
+  const hits = index.search(query, { prefix: term => term.length >= 3, boost: { name: 4 } }).slice(0, 6);
   return hits.map(({ id }) => {
     const { item } = entries.get(id);
     if (!Array.isArray(item.files) || !item.files.length || item.files.length > 20) throw new Error('Invalid registry file list.');

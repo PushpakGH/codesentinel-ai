@@ -42,6 +42,10 @@ def wait_for_home(process, previous):
 
 def inspect_page(url):
     from playwright.sync_api import sync_playwright
+    journey = None
+    if Path("/input/checks/journey.json").is_file():
+        sys.path.insert(0, "/input/checks")
+        import journey
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(executable_path="/usr/bin/chromium-headless-shell",
                                              args=["--disable-dev-shm-usage"])
@@ -49,6 +53,7 @@ def inspect_page(url):
             for width in (390, 768, 1440):
                 page = browser.new_page(viewport={"width": width, "height": 900})
                 errors = []
+                loaded = journey.observe(page) if journey else {}
                 page.on("pageerror", lambda err: errors.append(str(err)[:300]))
                 page.on("response", lambda response: errors.append(str(response.status))
                         if response.status >= 400 and response.request.resource_type in
@@ -59,6 +64,8 @@ def inspect_page(url):
                 page.wait_for_function("document.body && document.body.innerText.trim().length > 0", timeout=5000)
                 page.evaluate("new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done(true))))")
                 assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1"), f"Horizontal overflow at {width}px"
+                if journey:
+                    journey.exercise(page, width, loaded)
                 assert not errors, f"Browser errors at {width}px: {errors[:3]}"
                 page.close()
         finally:

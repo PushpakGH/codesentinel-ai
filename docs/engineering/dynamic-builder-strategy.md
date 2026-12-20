@@ -43,13 +43,23 @@ For a complete new app choose **Verify in Docker → Use detected checks → Run
 | Single Go module without external dependencies | `golang:1.25-alpine` | Offline build and uncached package tests |
 | Standalone main.rs or lib.rs with Rust tests | `rust:1-bookworm` | Compile the program or library, build a test binary and require a passing test |
 
-On a new machine install only the trusted images needed. To prepare Chromium once from the repository root on Windows, run `Get-Content -Raw src/delivery/checks/Dockerfile | docker build -t codesentinel-python-web:1 -`. Image setup needs package access. Verification never pulls images. If Chromium is unavailable the selector offers Python HTTP startup with a visible browser skip. A static site requires the web image. The browser checks render the initial page and inspect layout, script failures and page errors. They cannot infer authenticated journeys.
+On a new machine install only the trusted images needed. To prepare Chromium once from the repository root on Windows, run `Get-Content -Raw src/delivery/checks/Dockerfile | docker build -t codesentinel-python-web:1 -`. For Flask 3.1.3 then run `Get-Content -Raw src/delivery/checks/flask.Dockerfile | docker build -t codesentinel-flask-web:3.1.3 -` on Linux amd64. Setup needs package access. Verification never pulls images. A plain standard-library Python web app can fall back to HTTP startup with a visible browser skip. Static pages, annotated journeys and dependency-backed Python web apps require their browser image.
+
+**Automatic journeys.** On static and supported Python web projects, the extension reads literal `data-cs` controls from `index.html` and generates a list of actions. Use shared `username` and `password` inputs and `register`, `login`, `logout` buttons for separate registration and sign-in. Mark `title`, `create`, `list` and optional live `search` for record creation with sensible defaults. The host generates disposable users and records, filters, reloads and checks for stale private text on logout and account switch. The detected profile lists the actual actions. Partial account or creation groups require correction. Without recognized controls, only initial layout and applicable component checks run. Use independent API tests for server authorization and restart persistence.
+
+**Component selection.** Configured-provider generation offers matching native components for plain HTML, Flask and Web Components. Select required items or clear the choices. The host supplies the chosen files from the registry. Automatic browser checks verify loaded script bytes and rendered custom elements, including filter keyboard interaction and the active stage. VS Code shows available bounded viewport screenshots for a passing automatic journey alongside the source before save. Screens stay local. A custom JSON kit also supports mandatory selections. Third-party component behavior still needs specific assertions.
+
+**Prepared dependencies.** Use `environment` to inspect exact Python requirements or Node dependencies and devDependencies. The image tag depends on normalized direct versions and recognized root lockfile hashes. A trusted image must already contain those packages, under `/opt/deps/node_modules` for Node. The version check precedes application code. Lock hashes distinguish environments but do not verify every transitive package. No package scripts or installers are used by the selector.
+
+**Existing repositories.** Choose **Verify in Docker → Run Both Versions** after reviewing the diffs. The host verifies the saved baseline first, then a proposed copy in a fresh container pinned to the same image ID. Compare the listed text files and exclusions before approving execution. This mode supports replacements of editable application files only. Tests, dependency manifests and the detected suite must stay fixed. Save pending changes first. The snapshot omits hidden paths, credentials, databases, generated directories and unsupported extensions. The CLI returns `baseline-failed`, `change-failed` or `change-passed` without writing to the project. VS Code requires separate confirmation for unsaved edits after success.
 
 Use `profile` to inspect or export the selected JSON. Use `auto` to resolve it again for the next bundle. An exported file fixes paths and commands to the original selection.
 
 ```powershell
+node src/delivery/cli.js environment proposal.json
 node src/delivery/cli.js profile proposal.json detected.json
 node src/delivery/cli.js isolate proposal.json auto result.json
+node src/delivery/cli.js verify-change ./saved-project change.json
 node tests/smokeToolchains.cjs
 ```
 
@@ -105,7 +115,7 @@ For a local kit use a JSON array of objects with `origin`, `license` and `item`.
 
 The architecture borrows bounded retrieval from [Aider's repository map](https://aider.chat/docs/repomap.html), separates the workspace from the writer as in [OpenHands](https://docs.openhands.dev/sdk/arch/overview), and uses [mini-SWE-agent](https://github.com/SWE-agent/mini-swe-agent) as a useful minimal baseline. The unsandboxed editor keeps arbitrary execution outside the model interface. Guruji's decision and evidence workflow informed the local receipts. Independent outcome checks follow [Anthropic's evaluation guidance](https://www.anthropic.com/engineering/demystifying-evals-for-ai-agents). For production, assess deployment configuration, threat model, dependencies, operational recovery and vulnerability response per target using the [NIST SSDF](https://csrc.nist.gov/projects/ssdf).
 
-**Remaining gates** include prepared dependency caches for more toolchains, checks outside the candidate process boundary, isolated existing-repository changes, end-to-end tests on existing MERN workflows, reliable per-route usage detection, visual approval of real rendered imports, a resumable run journal and comparative trials. The following research, measured baseline and proposed milestones are historical or forward-looking. See [the handoff](../HANDOFF.md) for current results.
+**Remaining gates** include prepared dependency caches for more toolchains, checks outside the candidate process boundary, multi-package repository changes, end-to-end tests on existing MERN workflows, reliable per-route usage detection, third-party component previews, a resumable run journal and comparative trials. The following research, measured baseline and proposed milestones are historical or forward-looking. See [the handoff](../HANDOFF.md) for current results.
 
 ## Decision
 

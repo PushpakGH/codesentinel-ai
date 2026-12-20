@@ -16,6 +16,24 @@ async function main(argv) {
   if (action === 'mcp') { await serve(directory); return; }
   if (action === 'search') return shortlist(JSON.parse(await readSource(directory, 8 * 1024 * 1024)), args.join(' '));
   if (action === 'inspect') return readOperation('inspect_project', { query: args.join(' ') }, directory);
+  if (action === 'verify-change' && args.length === 1) {
+    const { planChange, verifyChange } = require('./repository');
+    const { prompt, bundle } = parseBundle(await readSource(path.resolve(args[0]), sourceLimit));
+    const controller = new AbortController();
+    const cancel = () => controller.abort();
+    process.once('SIGINT', cancel);
+    try {
+      const change = await planChange(directory, prompt, bundle, controller.signal);
+      const result = await verifyChange(directory, change, { signal: controller.signal,
+        onProgress: msg => process.stderr.write(msg + '\n') });
+      if (result.status !== 'change-passed') process.exitCode = 1;
+      return result;
+    } finally { process.off('SIGINT', cancel); }
+  }
+  if (action === 'environment') {
+    const { prompt, bundle } = parseBundle(await readSource(directory, sourceLimit));
+    return require('./environments').environment(prepareSource(prompt, bundle)) || { packages: {} };
+  }
   if (action === 'profile') {
     if (args.length > 1) throw new Error('Use profile PROPOSAL [OUTPUT].');
     const { prompt, bundle } = parseBundle(await readSource(directory, sourceLimit));
@@ -72,7 +90,7 @@ async function main(argv) {
     if (action === 'preview') return prepareSource(prompt, bundle);
     if (args.length === 2) return publishSource(prompt, bundle, path.resolve(args[0]), args[1]);
   }
-  throw new Error('Use inspect DIR, scope BRIEF, mcp DIR, search KIT QUERY, preview FILE, profile FILE [OUTPUT], isolate FILE auto|PROFILE RESULT [--repair MODEL:TAG], create FILE DESTINATION DIGEST, check DIR RECEIPT or verify DIR R1 -- EXECUTABLE ARGS...');
+  throw new Error('Use inspect DIR, scope BRIEF, mcp DIR, search KIT QUERY, preview FILE, environment FILE, profile FILE [OUTPUT], isolate FILE auto|PROFILE RESULT [--repair MODEL:TAG], verify-change DIR FILE, create FILE DESTINATION DIGEST, check DIR RECEIPT or verify DIR R1 -- EXECUTABLE ARGS...');
 }
 
 if (require.main === module) {

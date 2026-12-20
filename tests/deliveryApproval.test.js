@@ -3,14 +3,14 @@ const path = require('node:path');
 const os = require('node:os');
 
 jest.mock('vscode', () => ({
-  ProgressLocation: { Notification: 15 },
+  ProgressLocation: { Notification: 15 }, ViewColumn: { Beside: 2 },
   Uri: { file: value => value }, Range: class {}, WorkspaceEdit: class {
     constructor() { this.edits = []; }
     replace(uri, range, content) { this.edits.push({ uri, content }); }
   },
   workspace: { isTrusted: true, openTextDocument: jest.fn(), applyEdit: jest.fn() },
   window: { showWorkspaceFolderPick: jest.fn(), showInformationMessage: jest.fn(), showTextDocument: jest.fn(), showWarningMessage: jest.fn(),
-    showOpenDialog: jest.fn(), showQuickPick: jest.fn(), withProgress: jest.fn() },
+    createWebviewPanel: jest.fn(), showOpenDialog: jest.fn(), showQuickPick: jest.fn(), withProgress: jest.fn() },
   commands: { executeCommand: jest.fn() }
 }), { virtual: true });
 jest.mock('../src/services/configManager', () => ({ getModelProvider: () => 'auto',
@@ -40,6 +40,33 @@ beforeEach(async () => {
 });
 
 afterEach(async () => { await fs.rm(root, { recursive: true, force: true }); });
+
+test('browser preview displays only bounded JPEG data with no external sources or scripts', () => {
+  const panel = { webview:{} };
+  vscode.window.createWebviewPanel.mockReturnValue(panel);
+  require('../src/delivery/vscodeIsolation').previewPanel(new Map([
+    [390,'/9j/AA=='],[768,'/9j/"><script>'],[1440,'/9j/' + 'A'.repeat(300000)]
+  ]));
+  expect(vscode.window.createWebviewPanel.mock.calls[0][3]).toMatchObject({ enableScripts:false,localResourceRoots:[] });
+  expect(panel.webview.html).toContain('data:image/jpeg;base64,/9j/AA==');
+  expect(panel.webview.html).not.toMatch(/<script|1440 px|768 px/);
+});
+
+test.each([true,false])('saved comparison requires both checks and separate consent, success %s', async passed => {
+  await fs.writeFile(path.join(root,'test_main.py'),'import unittest');
+  const { runContainer } = require('../src/delivery/container');
+  const success = async (_,__,profile) => ({ checks:profile.steps.map(s=>({name:s.name,status:'passed'})) });
+  runContainer.mockImplementationOnce(success).mockImplementationOnce(passed ? success :
+    async () => ({checks:[],failure:{ name:'Python unit tests', diagnostic:'failed' }}));
+  vscode.window.showWarningMessage.mockResolvedValueOnce('Verify in Docker').mockResolvedValueOnce('Run Both Versions')
+    .mockResolvedValueOnce(passed ? 'Apply Unsaved Edits' : undefined);
+  vscode.window.withProgress.mockImplementation((_, run) => run({ report: jest.fn() },
+    { onCancellationRequested: () => ({ dispose: jest.fn() }) }));
+  await reviewChange(prompt,bundle);
+  expect(runContainer).toHaveBeenCalledTimes(2);
+  expect(vscode.workspace.applyEdit).toHaveBeenCalledTimes(passed ? 1 : 0);
+  expect(await fs.readFile(path.join(root,'main.py'),'utf8')).toBe(original);
+});
 
 test('requires a per-file diff and a final decision before applying unsaved edits', async () => {
   vscode.window.showWarningMessage.mockResolvedValueOnce(undefined).mockResolvedValueOnce('Apply Unsaved Edits');

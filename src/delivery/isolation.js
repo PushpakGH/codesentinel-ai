@@ -65,7 +65,13 @@ function sourceWindow(file, diagnostic, budget) {
     const lines = rows.join('\n');
     if (lines.length <= budget) return { path: file.path, lines, first: 1, last: rows.length };
   }
-  const center = Number(hint?.[1]) - 1;
+  let center = Number(hint?.[1]) - 1;
+  if (!hint && file.path === 'index.html' && /Journey step /.test(diagnostic)) {
+    // The browser check runs outside the app. Its traceback has no HTML line number.
+    const focus = /Journey step (switch-owner|logout)/.test(diagnostic) ? /clearPrivate|logout/i :
+      /Journey step filter-records/.test(diagnostic) ? /search|filter/i : /data-cs|<script/i;
+    center = rows.map(line => focus.test(line)).lastIndexOf(true);
+  }
   if (!rows[center] || rows[center].length > budget) return;
   let left = center, right = center, size = rows[center].length;
   while (left || right + 1 < rows.length) {
@@ -80,7 +86,8 @@ function sourceWindow(file, diagnostic, budget) {
 
 function repairInput(bundle, profile, failure) {
   const step = profile.steps.find(step => step.name === failure.name);
-  const score = file => 4 * Number(failure.diagnostic.includes(file.path)) +
+  const score = file => 8 * Number(file.path === 'index.html' && /Journey step /.test(failure.diagnostic)) +
+    4 * Number(failure.diagnostic.includes(file.path)) +
     2 * Number(step.argv.includes(file.path)) + Number(file.requirements.some(id => step.requirements.includes(id)));
   const files = bundle.files.filter(file => profile.editable.includes(file.path)).sort((a,b) => score(b) - score(a));
   const selected = [];

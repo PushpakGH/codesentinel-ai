@@ -5,8 +5,27 @@ const { isolate, validateProfile } = require('./isolation');
 const { localWriter } = require('./offlineModel');
 const { freeWriter } = require('./freeKiro');
 const { recommend } = require('./toolchains');
+const { runContainer } = require('./container');
 const { hash } = require('./snapshot');
 const recentKey = 'codeSentinel.lastCheckedProfile';
+
+function previewPanel(shots) {
+  const images = [390, 768, 1440].flatMap(width => {
+    const data = shots.get(width);
+    if (!data?.startsWith('/9j/') || data.length > 256 * 1024 || !/^[a-zA-Z0-9+/]+={0,2}$/.test(data)) return [];
+    return ['<h2>' + width + ' px</h2><img alt="Browser preview at ' + width +
+      ' pixels" width="' + width + '" src="data:image/jpeg;base64,' + data + '">'];
+  });
+  if (!images.length) return false;
+  const panel = vscode.window.createWebviewPanel('codeSentinel.journey', 'Browser previews',
+    { viewColumn: vscode.ViewColumn.Beside, preserveFocus: true },
+    { enableScripts: false, localResourceRoots: [], enableCommandUris: false });
+  panel.webview.html = '<!doctype html><html><head><meta http-equiv="Content-Security-Policy" ' +
+    'content="default-src \'none\'; img-src data:; style-src \'unsafe-inline\'">' +
+    '<style>img{max-width:100%;height:auto}h2{font-size:14px;margin:22px 0 10px}</style></head>' +
+    '<body><h1>Browser previews</h1><p>Local test data · 900 px viewport height</p>' + images.join('') + '</body></html>';
+  return true;
+}
 
 async function selectProfile(plan, signal, storage) {
   const selection = await recommend(plan, signal);
@@ -44,6 +63,10 @@ async function verifyBeforeWrite(prompt, bundle, destination, signal) {
   const selection = await selectProfile(prepareSource(prompt, bundle), signal, storage);
   if (!selection) return cancel;
   const { profile } = selection;
+  const shots = new Map();
+  const capture = !selection.recent && profile.checks.some(f => f.path === 'journey.json');
+  const run = capture ? (...args) => runContainer(...args, undefined,
+    (width, data) => shots.set(width, data)) : runContainer;
   const show = async content => vscode.window.showTextDocument(await vscode.workspace.openTextDocument({
     language: 'plaintext', content }), { preview: false });
   const description = profile.suite ? ['Automatic checks leave individual requirements unverified.',
@@ -84,7 +107,7 @@ async function verifyBeforeWrite(prompt, bundle, destination, signal) {
         if (!key) throw new Error('Configure the xKiro key with CodeSentinel: Configure API Key (Secure).');
         writer = freeWriter(target.model, key, abort.signal);
       }
-      return await isolate(prompt, bundle, profile, { writer, maxRepairs: writer ? 2 : 0,
+      return await isolate(prompt, bundle, profile, { writer, run, maxRepairs: writer ? 2 : 0,
         signal: abort.signal, onProgress: message => progress.report({ message }) });
     } finally {
       listener.dispose();
@@ -100,6 +123,9 @@ async function verifyBeforeWrite(prompt, bundle, destination, signal) {
   const plan = prepareSource(prompt, checked.bundle);
   const display = [description + report, ...plan.files.map(file => '\n===== ' + file.path + ' =====\n' + file.content)].join('\n');
   const editor = await show(display);
+  if (capture && !previewPanel(shots)) {
+    void vscode.window.showWarningMessage('Browser checks passed but no bounded preview was available.');
+  }
   const save = 'Save Checked Files';
   const summary = profile.suite ? 'Detected checks passed. Individual requirements remain unverified.' : 'All profile checks passed.';
   if (await vscode.window.showInformationMessage(summary + ' Review the final source for ' + destination, save) !== save) return cancel;
@@ -116,4 +142,4 @@ async function verifyBeforeWrite(prompt, bundle, destination, signal) {
   return result;
 }
 
-module.exports = { verifyBeforeWrite };
+module.exports = { verifyBeforeWrite, previewPanel };

@@ -7,18 +7,20 @@ const { runContainer } = require('../src/delivery/container');
 const { parseBundle, prepareSource } = require('../src/delivery/sourcePlan');
 const { profile } = require('./liveIsolation.cjs');
 
-async function harborChecks(prompt, bundle) {
+async function webChecks(prompt, bundle, impress) {
   const { profile } = await require('../src/delivery/toolchains').recommend(prepareSource(prompt, bundle));
-  if (profile?.suite !== 'python-web-v1' || prompt !== require('./isolation/harbor.cjs').prompt) {
-    throw new Error('Use the Harbor trial proposal with the Python web toolchain.');
+  const trial = impress ? 'impress' : 'harbor';
+  if (profile?.suite !== 'python-web-v1' || prompt !== require('./isolation/' + trial + '.cjs').prompt) {
+    throw new Error('Use the matching trial proposal with the Python web toolchain.');
   }
   // Only the additional independent trial below asserts domain coverage.
   delete profile.suite;
-  for (const file of ['relayCheck.py', 'harbor.py']) {
+  for (const file of ['relayCheck.py', trial + '.py']) {
     profile.checks.push({ path: file, content: await fs.readFile(path.join(__dirname, 'isolation', file), 'utf8') });
   }
-  profile.steps.push({ name: 'Booking rules and browser journeys', argv: ['python','-I','/input/checks/harbor.py'],
-    requirements: ['R1','R2','R3','R4','R5','R6'], seconds: 100 });
+  profile.steps.push({ name: impress ? 'Studio API and print workflow' : 'Booking rules and browser journeys',
+    argv: ['python','-I','/input/checks/' + trial + '.py'],
+    requirements: Array.from({ length: impress ? 7 : 6 }, (_,i) => 'R' + (i+1)), seconds: 100 });
   return profile;
 }
 
@@ -26,19 +28,21 @@ async function main(input, directory, trial) {
   const { prompt, bundle } = parseBundle(await fs.readFile(input, 'utf8'));
   await fs.mkdir(directory);
   const harbor = trial === '--harbor';
-  const checks = harbor ? await harborChecks(prompt, bundle) : await profile(directory, true);
+  const impress = trial === '--impress';
+  const checks = harbor || impress ? await webChecks(prompt, bundle, impress) : await profile(directory, true);
   const outputs = new Map();
   for (const width of [390,768,1440]) {
     const name = 'Capture ' + width;
-    const file = (harbor ? 'harbor-' : 'relay-') + width + '.png';
+    const file = impress ? 'impress-' + width + '.jpg' : (harbor ? 'harbor-' : 'relay-') + width + '.png';
     outputs.set(name, path.join(directory, file));
     checks.steps.push({ name, argv: ['base64','-w','0','/tmp/' + file], requirements: [], seconds: 5 });
   }
   const capture = async (name, data) => {
     if (!outputs.has(name)) return;
-    const png = Buffer.from(data, 'base64');
-    if (png.subarray(0,8).toString('hex') !== '89504e470d0a1a0a') throw new Error('Expected PNG');
-    await fs.writeFile(outputs.get(name), png, { flag: 'wx' });
+    const image = Buffer.from(data, 'base64');
+    const magic = impress ? 'ffd8ff' : '89504e470d0a1a0a';
+    if (image.subarray(0,magic.length / 2).toString('hex') !== magic) throw new Error('Expected screenshot');
+    await fs.writeFile(outputs.get(name), image, { flag: 'wx' });
   };
   const result = await isolate(prompt, bundle, checks, {
     run: (...args) => runContainer(...args, capture), onProgress: console.log

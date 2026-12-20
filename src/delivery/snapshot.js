@@ -30,7 +30,7 @@ function category(file) {
 
 // Bound both directory traversal and bytes read. Expose paths and hashes only.
 // This describes a saved source subset, never the complete machine or Git index.
-async function snapshot(directory, signal = undefined) {
+async function snapshot(directory, signal = undefined, include = undefined) {
   const root = await fs.realpath(directory);
   const files = [];
   const extensions = new Map();
@@ -43,11 +43,18 @@ async function snapshot(directory, signal = undefined) {
       signal?.throwIfAborted();
       if (++visited > 6000 || files.length >= 1600) { limited = true; return; }
       const file = prefix + entry.name;
-      if (!safePath(file) || entry.isSymbolicLink()) { skipped++; continue; }
+      if (!safePath(file) || (!entry.isDirectory() && include && !include(file))) { skipped++; continue; }
+      if (entry.isSymbolicLink()) {
+        if (include) throw new Error('Linked source cannot be verified.');
+        skipped++; continue;
+      }
       const candidate = path.join(folder, entry.name);
       try {
         const real = await fs.realpath(candidate);
-        if (!within(root, real)) { skipped++; continue; }
+        if (!within(root, real)) {
+          if (include) throw new Error('Source outside project.');
+          skipped++; continue;
+        }
         if (entry.isDirectory()) {
           if (depth >= 15) limited = true;
           else await walk(real, file + '/', depth + 1);
@@ -56,13 +63,20 @@ async function snapshot(directory, signal = undefined) {
           if (size > remaining || size > 2 * 1024 * 1024) { limited = true; skipped++; continue; }
           remaining -= size;
           const source = await readSource(real, size);
-          if (hasSensitiveSource(source)) { skipped++; continue; }
+          if (hasSensitiveSource(source)) {
+            if (include) throw new Error('Restricted source.');
+            skipped++; continue;
+          }
           const kind = category(file);
           files.push({ file, kind, sha256: hash(source) });
           const ext = path.extname(file).toLowerCase();
           if (ext) extensions.set(ext, (extensions.get(ext) || 0) + 1);
         }
-      } catch { signal?.throwIfAborted(); skipped++; }
+      } catch {
+        signal?.throwIfAborted();
+        if (include) throw new Error('Cannot safely capture the selected source subset.');
+        skipped++;
+      }
     }
   }
   await walk(root, '', 0);
