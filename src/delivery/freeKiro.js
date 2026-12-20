@@ -15,7 +15,7 @@ async function assertFree(model) {
 }
 
 function freeWriter(model, key, signal = undefined) {
-  return async (system, input, json = true) => {
+  const send = async (system, input, json = true) => {
     const prompt = JSON.stringify(input);
     if (!key || hasSensitiveSource(prompt) || prompt.length > 40000) throw new Error('Missing key or restricted prompt.');
     signal?.throwIfAborted();
@@ -36,6 +36,7 @@ function freeWriter(model, key, signal = undefined) {
     }
     return { text, model, tokens: result.usage?.total_tokens };
   };
+  return Object.assign(send, { sourceBudget:26000 });
 }
 
 module.exports = { assertFree, freeWriter };

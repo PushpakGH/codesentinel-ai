@@ -1,14 +1,20 @@
 # CodeSentinel engineering handoff
 
-Last updated 20 December 2026. Start here in a new chat. The repository is a VS Code extension. The main objective is a full-stack builder that produces a runnable, verified application from approved requirements, with useful local capabilities even without AI credits.
+Last updated 21 December 2026. Start here in a new chat. The repository is a VS Code extension. The main objective is a full-stack builder that produces a runnable, verified application from approved requirements, with useful local capabilities even without AI credits.
 
 Start with [the current builder workflow](engineering/dynamic-builder-strategy.md#implementation-checkpoint) for the scope gate, stack-independent source proposals, existing-file diffs, local registry resolution, CLI verification and read-only stdio MCP. The rest of that document preserves the research and target architecture. Built-in runnable starters and reviewed custom source have different verification guarantees.
 
 ## Paste into a new chat
 
-> Read docs/HANDOFF.md, docs/engineering/dynamic-builder-strategy.md and docs/engineering/repository-context-and-repair.md, then inspect Git status, recent commits and the active builder code. Extend automatic journeys to multi-route React, add a reproducible MERN environment with disposable MongoDB and run a second feature change on an existing repo. Preserve unrelated edits. Run scope probes, tests, MongoDB browser journeys and isolated custom trials. Keep model use optional with no paid fallback. Configure any needed key through VS Code SecretStorage. Report the evidence and limits. Do not publish or push.
+> Read docs/HANDOFF.md, docs/engineering/dynamic-builder-strategy.md and docs/engineering/repository-context-and-repair.md, then inspect Git status, recent commits and the active builder code. Extend MERN verification to workspace packages and TypeScript. Test new roles and multi-route workflows using a fresh prompt with no fixture-specific API instructions. Preserve unrelated edits. Keep models optional with no paid fallback. Use masked local input for credentials. Report evidence and limits. Do not publish or push.
 
-## Current checks on 20 December 2026
+## Current checks on 21 December 2026
+
+- The [MERN verification guide](engineering/dynamic-builder-strategy.md#mern-journeys) covers the custom source path. Use `node tests/smokeMern.cjs` with the prepared image. Pass `--repair` to seed a missing dependency and exercise rejection and recovery with scripted patch responses. Keep this separate from live model results.
+- The disposable VS Code trial used `SENTINEL_AUTO_TRIAL=atlas` with `tests/vscodeFreeIsolation.cjs`, the explicit contract in `tests/isolation/atlas.cjs` and all three React registry items required. One generation and two repairs ran on `qwen/qwen3-coder-plus:free`. The model fixed ObjectId handling but added an undeclared cookie parser. The automatic run stopped. Codex added the dependency to the reviewed image and lock, improved repair validation and diagnostics, corrected the trial app's validation, duplicate logout controls, terminal stage handling and responsive layout, and revised the registry landscape crop. The final build was supervised.
+- Recheck a revised export with `node tests/checkRelay.cjs proposal.json NEW_OUTPUT_DIR --atlas`. The audit covers two accounts, competing writes, stale revisions, note and stage persistence, sign-out revocation, registry rendering and six screenshots. A saved-source search change passed comparison. Replacing StageProgress with a placeholder failed bundle verification. Neither edit was applied to the saved project.
+
+## Earlier checks on 20 December 2026
 
 - Read [the automatic workflow](engineering/dynamic-builder-strategy.md#independent-checks-and-repair). The custom builder now selects trusted checks for annotated HTML journeys, exact Python and Node dependency pins, native registry components and comparisons of saved source edits.
 - The Impress print studio trial used one live `qwen/qwen3-coder-plus:free` generation and one rejected repair, with no paid fallback. The trial supplied the explicit HTTP and UI contract in `tests/isolation/impress.cjs`. The first browser run failed on cached script evidence. After fixing that verifier bug the generated app retained private detail on logout. Codex corrected the sample, including invalid orders, concurrent stage changes, an incorrect model-written test, form controls and responsive proof layout. This was a supervised result.

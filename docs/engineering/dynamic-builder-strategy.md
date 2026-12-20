@@ -40,6 +40,7 @@ For a complete new app choose **Verify in Docker → Use detected checks → Run
 | Python HTTP server plus index.html | `codesentinel-python-web:1` | Compile, optional project tests, find the local listener, load the page in Chromium at 390, 768 and 1440 px |
 | Static HTML, CSS and browser JavaScript | `codesentinel-python-web:1` | Serve the site and inspect the root page at the same three widths |
 | Dependency-free Node with node:test files | `node:22-bookworm-slim` | Check JavaScript syntax and run each detected suite |
+| Single-package MERN with React JSX and Vite | `codesentinel-mern:1` | Check dependencies and Express syntax, build React, verify registry modules, run optional Node tests, exercise browser routes and restart services |
 | Single Go module without external dependencies | `golang:1.25-alpine` | Offline build and uncached package tests |
 | Standalone main.rs or lib.rs with Rust tests | `rust:1-bookworm` | Compile the program or library, build a test binary and require a passing test |
 
@@ -88,9 +89,33 @@ node tests/smokeIsolation.cjs --rust
 
 - A profile declares up to 12 ordered commands with a combined 420-second budget. Map every ID to a step referencing a separate check file. Verify the assertions yourself. Code and tests share a container, so a malicious app could interfere with checks. Receipts record hashes and exit outcomes. They establish only what the checks exercised.
 - The runner resolves a local image ID once. Each attempt gets a fresh non-root [Docker container](https://docs.docker.com/reference/cli/docker/container/run/) with [loopback only](https://docs.docker.com/engine/network/drivers/none/), read-only inputs, [temporary storage](https://docs.docker.com/engine/storage/tmpfs/), CPU, memory, process and output limits. It never pulls dependencies or retries on the host. Use a trusted dedicated engine without sensitive image contents. Review [Docker security considerations](https://docs.docker.com/engine/security/) before running unknown code. This shares a Linux kernel and does not provide VM isolation.
-- Repairs are opt-in. The UI and CLI allow up to two attempts. The writer receives selected numbered source, related scenarios and a bounded diagnostic. Treat all profile data as potentially visible to the writer through errors. Keep real secrets and production data out. The host rejects changes outside the supplied ranges and protected files, reruns every step and stops on repeated identical failures, unchanged candidates or invalid responses. Large files need a recognizable file and line location.
+- Repairs are opt-in. The UI and CLI allow up to two requests, including rejected patches. The writer receives selected numbered source, related scenarios and a bounded diagnostic. Treat profile data as potentially visible through errors. Keep real secrets and production data out. An invalid patch can be corrected within the original budget. The host protects tests, manifests, registry assets and unseen source ranges. MERN patches also undergo syntax, duplicate import and declared dependency checks. Each accepted edit runs the original suite from scratch. Repeated identical failures, unchanged candidates, failed dependency checks and provider errors stop repair.
 - CLI repair uses an installed local Ollama tag with [structured outputs](https://docs.ollama.com/capabilities/structured-outputs). VS Code also offers explicitly selected xKiro `:free` models. Custom source generation and repair on that route check the catalog for free access and zero input/output prices before sending, require the requested model in the response and never fall back. Other configured providers may charge.
 - The Relay trial uses the same browser image tagged `codesentinel-relay-check:1` and `node tests/checkRelay.cjs proposal.json new-output-folder`. For Harbor use the regular web image and append `--harbor` to the command. The latter extends automatic checks with separate booking, concurrent write, restart and account-switch assertions. Each trial has a specific HTTP and DOM contract. The output includes three synthetic screenshots, proposal, profile and evidence.
+
+### MERN journeys
+
+Choose **Any stack → Request source from configured provider** and specify `MERN, React Router, Vite JSX, Express, MongoDB native driver`. The prepared path supplies the reviewed npm manifest and lock. Choose matching React items before sending. Open **Verify in Docker** and inspect the detected steps. For an existing proposal use **Review local JSON bundle**. This path is separate from the fixed starter and does not cover TypeScript workspaces or arbitrary packages.
+
+Build once on a Linux amd64 Docker engine with network access for trusted image setup. Start from the extension root. Leave out the first command if the Python browser image is already installed.
+
+```powershell
+Get-Content -Raw src/delivery/checks/Dockerfile | docker build -t codesentinel-python-web:1 -
+docker build -t codesentinel-mern:1 src/delivery/checks/mern
+node tests/smokeMern.cjs
+node tests/smokeMern.cjs --repair
+```
+
+The runner stages a single package with `index.html`, `src/main.jsx` and `server.js`. It checks exact pins, builds with Vite's API, inspects the production chunks for registered module paths and runs detected `node:test` suites. Use the supplied `PORT`, `MONGODB_URI` and `client.db()`. Serve `dist` and SPA fallback routes behind the API. The browser needs an inline create flow with a stored top-level `title`. The verifier restarts both services at phone width, looks for the random title in the assigned database before relaunching Express and reloads the UI. MongoDB binds only to container loopback and stores its data on temporary storage. Verification needs no access to a host database.
+
+| User | Actions and data | Routes in the Atlas trial |
+| --- | --- | --- |
+| Signed out | Register or log in | `/login` |
+| Signed in | Create and search own expeditions, filter by stage | `/trips` |
+| Record owner | Read and advance the expedition, save notes, see history | `/trips/:id` |
+| Other account | See denial or return to its own list. The API rejects reads and writes | Foreign `/trips/:id` |
+
+The automatic suite discovers literal JSX hooks under `src`. Add `open` to a link containing the created title, `detail` to the destination and `back` to the return link. A routed journey checks URL changes and direct reload. The optional `advance` action checks the registered stage indicator. Pair `note` with `save-note` to verify persisted notes. With accounts, foreign detail navigation needs a `denied` or `list` result. The independent Atlas audit additionally verifies owner-scoped API operations, concurrency, persisted stage history and logout revocation. Automatic journeys alone cannot establish full business coverage.
 
 ### Tools for other agents
 

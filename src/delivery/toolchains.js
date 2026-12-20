@@ -5,6 +5,7 @@ const { validateProfile, protectedFile } = require('./isolation');
 const { resolveRuntime } = require('./container');
 const { environment } = require('./environments');
 const { journey } = require('./journeys');
+const mern = require('./mern');
 
 // These are extension assets. Never take a tool, image, check path or script
 // from package scripts, a README, the requested stack string or a model.
@@ -35,12 +36,15 @@ function detect(plan, browser = false) {
   const node = names.some(name => /(?:^|\/)package\.json$/.test(name) || nodeTest.test(name)) ||
     (!python && !rust && !go && !site && names.some(name => js.test(name)));
   if ([python,rust,go,site,node].filter(Boolean).length !== 1 ||
-      names.some(name => /(?:^|\/)(?:pom\.xml|build\.gradle|Cargo\.toml|.+\.(?:java|rb|php|tsx?|jsx|csproj))$/i.test(name))) {
+      names.some(name => /(?:^|\/)(?:pom\.xml|build\.gradle|Cargo\.toml|.+\.(?:java|rb|php|tsx?|csproj))$/i.test(name))) {
     return skip('Mixed or unsupported toolchains need a trusted profile.');
   }
   let env;
   try { env = environment(plan); }
   catch (error) { return skip(error.message); }
+  if (names.some(name => /\.jsx$/i.test(name)) && env?.image !== mern.image) {
+    return skip('JSX requires the prepared MERN profile or a trusted custom profile.');
+  }
   if (env && !(python && env.kind === 'python' || node && env.kind === 'node')) {
     return skip('Dependency manifest does not match the detected toolchain.');
   }
@@ -58,19 +62,38 @@ function detect(plan, browser = false) {
         ['python','-I',script(verifier)] : ['node',script(verifier)], 15));
       notes.push('Prepared environment ' + env.image + ' · ' + env.setup);
     }
-    if (id === 'static' || id === 'python-web') {
+    if (id === 'static' || id === 'python-web' || id === 'mern') {
       let actions;
-      try { actions = journey(plan); } catch (error) { return skip(error.message); }
+      try { actions = journey(plan, id === 'mern'); } catch (error) { return skip(error.message); }
+      if (id === 'mern' && !actions.steps.includes('reload-record')) return skip('MERN checks need a record journey to prove MongoDB persistence.');
       if (actions.steps.length) {
         profile.checks.push(check('journey.py'), { path: 'journey.json', content: JSON.stringify(actions) });
         const last = profile.steps[profile.steps.length - 1];
-        last.name = 'Browser journeys and responsive layout';
-        last.seconds = 150;
+        last.name = id === 'mern' ? 'MongoDB persistence and React journeys' : 'Browser journeys and responsive layout';
+        last.seconds = id === 'mern' ? 180 : 150;
         notes.push('Journey · ' + actions.steps.join(' → '));
       } else notes.push('Initial page only. No supported journey controls or native components detected.');
     }
     return { profile: validateProfile(profile, plan), tests, notes };
   };
+  if (node && env?.image === mern.image) {
+    if (names.some(name => name.endsWith('/package.json')) || !['index.html','server.js','src/main.jsx'].every(name => names.includes(name))) {
+      return skip('The MERN profile requires one package, server.js, index.html and src/main.jsx.');
+    }
+    const tests = names.filter(name => nodeTest.test(name));
+    if (files.some(f => tests.includes(f.path) && !f.content.includes('node:test'))) return skip('Use node:test for the MERN profile.');
+    const checks = ['react-build.cjs','mongo-web.py','mongo-check.cjs'];
+    const steps = [step('Check Express entry', ['node','--check','server.js'], 15),
+      step('Build React and check registry imports', ['node',script('react-build.cjs')], 75)];
+    if (tests.length) {
+      checks.push('node_suite.cjs');
+      steps.push(step('Node tests', ['node',script('node_suite.cjs'), ...tests], 60));
+    }
+    steps.push(step('React browser', ['python','-I',script('mongo-web.py')], 180));
+    return build('mern', tests, checks, steps, /\.(?:[cm]?js|jsx|css|html)$/,
+      ['Temporary MongoDB on container loopback. Verify records after a database and server restart.',
+        ...(tests.length ? [] : ['No node:test suites detected.'])]);
+  }
   if (site) return build('static', [], ['web.py'], [
     step('Responsive browser', ['python','-I',script('web.py'),'static','browser'], 60)
   ], /\.(?:html|css|m?js)$/, ['Serve the document root locally inside Chromium. No independent API tests.']);

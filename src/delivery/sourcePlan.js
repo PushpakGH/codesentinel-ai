@@ -5,6 +5,7 @@ const { hash, safePath } = require('./snapshot');
 const { scopeChange } = require('./operations');
 const { resolveRegistry } = require('./registry');
 const { shortlist, bindSelection } = require('./kit');
+const mern = require('./mern');
 const { reservePath } = require('../builder/buildProject');
 const { hasSensitiveSource } = require('../services/sensitiveSource');
 
@@ -60,7 +61,9 @@ function prepareSource(prompt, bundle) {
 
 async function proposeSource(prompt, stack, propose, signal = undefined, kit = [], required = []) {
   if (!clean(stack, 100) || !clean(prompt, 6000)) throw new Error('Describe the brief and stack without credentials. Limit the stack to 100 characters.');
+  const prepared = mern.supports(stack);
   const input = { stack, brief: prompt, ...scopeChange(prompt), candidates: shortlist(kit, prompt),
+    ...(prepared ? { dependencies: mern.dependencies } : {}),
     ...(required.length ? { requiredComponents: required } : {}) };
   if (required.some(name => !input.candidates.some(c => c.name === name))) throw new Error('Review the selected components again.');
   signal?.throwIfAborted();
@@ -81,12 +84,14 @@ async function proposeSource(prompt, stack, propose, signal = undefined, kit = [
       'Validate inputs, preserve data, include failure states, and use the requested technology. ' +
       'Tests must run on disposable storage and must never modify or delete user data. ' +
       'For automatic checks use exact direct dependency versions in requirements.txt (name==x.y.z) or package.json and discoverable native tests (Python unittest test_*.py, Node node:test *.test.js, Go *_test.go, Rust #[test]). ' +
-      'Test simultaneous writes and account switching when applicable. Clear cached lists, details and history on logout.' });
+      'Test simultaneous writes and account switching when applicable. Clear cached lists, details and history on logout. ' +
+      (prepared ? mern.instructions : '') });
   signal?.throwIfAborted();
   const bundle = parseBundle(raw);
   if (!bundle || typeof bundle !== 'object' || bundle.stack !== stack) throw new Error('The model changed the requested stack. No files written.');
   if ('registry' in bundle) throw new Error('Only locally supplied registry content can be used.');
   const { useRegistry = [], ...source } = bundle;
+  if (prepared) mern.supplyManifest(source);
   const registry = bindSelection(kit, input.candidates, useRegistry);
   if (required.some(name => !registry.some(entry => entry.item.name === name))) {
     throw new Error('The writer omitted a required component. No files were published.');

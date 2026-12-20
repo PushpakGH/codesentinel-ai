@@ -1,0 +1,17 @@
+{
+  "name": "codesentinel-mern",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@radix-ui/react-progress": "1.2.5",
+    "@radix-ui/react-tabs": "1.2.6",
+    "cookie-parser": "1.4.7",
+    "express": "5.3.0",
+    "lucide-react": "1.94.0",
+    "mongodb": "7.10.1",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "react-router-dom": "7.18.8",
+    "vite": "8.4.4"
+  }
+}

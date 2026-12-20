@@ -40,6 +40,10 @@ function environment(plan) {
   const locks = plan.files.filter(f => /^(?:package-lock\.json|pnpm-lock\.yaml|yarn\.lock|requirements\.lock)$/.test(f.path))
     .map(f => f.path + ':' + f.sha256).sort();
   const digest = hash(JSON.stringify({ kind, packages, locks }));
+  const mern = require('./mern');
+  if (kind === 'node' && mern.matches(packages, locks)) {
+    return { image: mern.image, kind, packages, digest, setup:'Build codesentinel-mern:1 from src/delivery/checks/mern on the Python web image.' };
+  }
   const flask = kind === 'python' && !locks.length && pins.size === 1 && pins.get('flask') === '3.1.3';
   const image = flask ? 'codesentinel-flask-web:3.1.3' : 'codesentinel-' + kind + '-deps:' + digest.slice(0,24);
   return { image, kind, packages, digest, setup: flask ?

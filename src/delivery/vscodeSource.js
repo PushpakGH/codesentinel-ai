@@ -145,12 +145,12 @@ async function customProject(prompt) {
       if (!selected) return;
       required = selected.map(item => item.label);
     } else {
-      const catalog = require('../registry/webKit').webKit(stack);
+      const catalog = [...require('../registry/webKit').webKit(stack), ...require('../registry/reactKit').reactKit(stack)];
       const matches = shortlist(catalog, prompt);
       if (matches.length) {
         const selected = await vscode.window.showQuickPick(matches.map(item => ({
           label: item.name, detail: item.description, picked: true
-        })), { canPickMany: true, title: 'Require these native web components · clear selections for custom markup',
+        })), { canPickMany: true, title: 'Require these registry components · clear selections for custom markup',
           ignoreFocusOut: true });
         if (!selected) return;
         required = selected.map(item => item.label);

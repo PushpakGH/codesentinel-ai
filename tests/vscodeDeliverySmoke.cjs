@@ -41,7 +41,13 @@ async function run() {
     const request = parseBundle(await fs.readFile(process.env.SENTINEL_AUTO_PROPOSAL, 'utf8'));
     const candidate = prepareSource(request.prompt, request.bundle);
     const selection = await recommend(candidate);
-    assert.equal(selection.profile?.suite, 'python-web-v1');
+    const isMern = request.bundle.stack.startsWith('MERN');
+    assert.equal(selection.profile?.suite, isMern ? 'mern-v1' : 'python-web-v1');
+    if (isMern) {
+      const config = JSON.parse(selection.profile.checks.find(c => c.path === 'journey.json').content);
+      assert.ok(config.steps.includes('reload-detail'));
+      assert.equal(config.components.length,3);
+    }
     const { runContainer } = require(path.join(ext.extensionPath, 'src/delivery/container'));
     const shots = new Map();
     const journey = selection.profile.checks.some(c => c.path === 'journey.json');
@@ -60,7 +66,7 @@ async function run() {
       checked.digest, undefined, checked.report);
     assert.equal(published.status, 'suite-passed');
     assert.ok(published.report.coverage.every(row => row.status === 'unverified'));
-    message += ' Automatic Python web checks passed for ' + candidate.digest;
+    message += ' Automatic ' + selection.profile.suite + ' checks passed for ' + candidate.digest;
   }
   if (process.env.CODESENTINEL_SMOKE_RESULT) await fs.writeFile(process.env.CODESENTINEL_SMOKE_RESULT, message);
   console.log(message);

@@ -7,8 +7,9 @@ const { freeWriter, assertFree } = require('../src/delivery/freeKiro');
 const { proposeSource, prepareSource } = require('../src/delivery/sourcePlan');
 const { isolate } = require('../src/delivery/isolation');
 const studio = process.env.SENTINEL_AUTO_TRIAL === 'impress';
-const auto = studio || process.env.SENTINEL_AUTO_TRIAL === 'harbor';
-const { prompt, stack, contract } = studio ? require('./isolation/impress.cjs') :
+const atlas = process.env.SENTINEL_AUTO_TRIAL === 'atlas';
+const auto = atlas || studio || process.env.SENTINEL_AUTO_TRIAL === 'harbor';
+const { prompt, stack, contract } = atlas ? require('./isolation/atlas.cjs') : studio ? require('./isolation/impress.cjs') :
   auto ? require('./isolation/harbor.cjs') : require('./liveIsolation.cjs');
 const model = 'qwen/qwen3-coder-plus:free';
 
@@ -21,7 +22,7 @@ async function run() {
     await assertFree(model);
     await state('waiting for masked input');
     const key = (await vscode.window.showInputBox({ password: true, ignoreFocusOut: true,
-      title: 'CodeSentinel · ' + (studio ? 'Impress' : auto ? 'Harbor' : 'Relay') + ' live test · free xKiro only',
+      title: 'CodeSentinel · ' + (atlas ? 'Atlas' : studio ? 'Impress' : auto ? 'Harbor' : 'Relay') + ' live test · free xKiro only',
       prompt: 'Paste the xKiro key and press Enter. One build plus at most two repairs. Key stays in memory.',
       placeHolder: 'xKiro API key' }))?.trim();
     if (!key) return state('cancelled');
@@ -31,7 +32,9 @@ async function run() {
       await state('contacting free model', { calls: ++calls });
       return send(system, { ...input, contract });
     };
-    const kit = studio ? require('../src/registry/webKit').webKit(stack) : [];
+    writer.sourceBudget = send.sourceBudget;
+    const kit = atlas ? require('../src/registry/reactKit').reactKit(stack) :
+      studio ? require('../src/registry/webKit').webKit(stack) : [];
     const bundle = await proposeSource(prompt, stack, async (raw, options) => {
       const generated = await writer(auto ? options.systemPrompt + ' Follow the supplied HTTP, browser and file contract precisely.' : options.systemPrompt +
         ' Use exactly server.py and index.html as runnable source, no third-party dependencies. Additional README.md and test files are allowed. ' +
@@ -43,7 +46,7 @@ async function run() {
     await fs.writeFile(path.join(out, 'request.json'), JSON.stringify({ prompt, bundle, digest: plan.digest, model }));
     const profile = auto ? (await require('../src/delivery/toolchains').recommend(plan)).profile :
       JSON.parse(await fs.readFile(path.join(out, 'api.json'), 'utf8'));
-    if (!profile) return state('No compatible toolchain', { calls });
+    if (!profile || (atlas && profile.suite !== 'mern-v1')) return state('No compatible toolchain', { calls });
     await fs.writeFile(path.join(out, 'selected.json'), JSON.stringify(profile));
     await state('isolated verification', { calls, suite: profile.suite });
     const result = await isolate(prompt, bundle, profile, { writer, maxRepairs: 2 });
