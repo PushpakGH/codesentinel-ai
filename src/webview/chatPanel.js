@@ -1,360 +1,20 @@
-/**
- * Chat Panel - Interactive AI Assistant
- * Supports natural language commands for code review
- */
-
 const vscode = require('vscode');
-const { logger } = require('../utils/logger');
-const path = require('path');
+const { connectChat } = require('../chat/chatController');
 
 class ChatPanelManager {
-  constructor() {
-    this.panel = null;
-    this.chatHistory = [];
-    this.genAI = null;           // Add this
-    this.model = null;            // Add this
-    this.chatSession = null;      // Add this
-    this.geminiHistory = [];      // Add this
-  }
-
-  /**
-   * Create or show chat panel
-   */
-  createOrShow(context) {
+  createOrShow() {
     if (this.panel) {
       this.panel.reveal(vscode.ViewColumn.Two);
       return;
     }
-
-    this.panel = vscode.window.createWebviewPanel(
-      'codesentinelChat',
-      '💬 CodeSentinel Chat',
-      vscode.ViewColumn.Two,
-      {
-        enableScripts: true,
-        retainContextWhenHidden: true,
-        localResourceRoots: [vscode.Uri.joinPath(context.extensionUri, 'media')]
-      }
-    );
-
-    this.panel.webview.html = this.getHtmlContent();
-
-    // Handle messages from webview
-    this.panel.webview.onDidReceiveMessage(
-      async message => {
-        switch (message.command) {
-          case 'sendMessage':
-            await this.handleUserMessage(message.text);
-            break;
-          case 'clearChat':
-            this.chatHistory = [];
-            this.geminiHistory = [];       // Add this
-            this.chatSession = null;       // Add this
-            this.panel.webview.postMessage({ command: 'chatCleared' });
-            logger.info('Chat and AI memory cleared');
-            break;
-        }
-      },
-      undefined,
-      context.subscriptions
-    );
-
-    this.panel.onDidDispose(() => {
-      this.panel = null;
-    });
-
-    logger.info('Chat panel created');
+    const panel = vscode.window.createWebviewPanel('codesentinelChat', 'CodeSentinel Chat', vscode.ViewColumn.Two,
+      { enableScripts: true, retainContextWhenHidden: true, localResourceRoots: [] });
+    this.panel = panel;
+    connectChat(panel);
+    panel.onDidDispose(() => { this.panel = null; });
+    panel.webview.html = this.getHtmlContent();
   }
 
-  /**
-   * Handle user message and execute commands
-   */
-  async handleUserMessage(userMessage) {
-    logger.info('Chat message received:', { message: userMessage });
-
-    // Add user message to history
-    this.addMessage('user', userMessage);
-
-    // Show typing indicator
-    this.panel.webview.postMessage({ command: 'showTyping' });
-
-    try {
-      // Parse intent and execute
-      const response = await this.processCommand(userMessage);
-      
-      // Add AI response to history
-      this.addMessage('assistant', response);
-
-    } catch (error) {
-      logger.error('Chat command failed:', error);
-      this.addMessage('assistant', `❌ Error: ${error.message}`);
-    }
-
-    // Hide typing indicator
-    this.panel.webview.postMessage({ command: 'hideTyping' });
-  }
-
-  /**
-   * Process natural language command
-   */
-  async processCommand(message) {
-    const lowerMessage = message.toLowerCase().trim();
-
-    // Command: Review specific file
-    if (lowerMessage.match(/review\s+(.+?\.(js|ts|py|java|cpp|cs|go|rb|php|jsx|tsx))/i)) {
-      const match = lowerMessage.match(/review\s+(.+?\.(js|ts|py|java|cpp|cs|go|rb|php|jsx|tsx))/i);
-      const fileName = match[1];
-      return await this.reviewFileByName(fileName);
-    }
-
-    // Command: Review folder
-    if (lowerMessage.match(/review\s+(folder|directory)\s+(.+)/i)) {
-      const match = lowerMessage.match(/review\s+(?:folder|directory)\s+(.+)/i);
-      const folderPath = match[1];
-      return await this.reviewFolder(folderPath);
-    }
-
-    // Command: Review current file
-    if (lowerMessage.includes('review current file') || lowerMessage.includes('review this file')) {
-      return await this.reviewCurrentFile();
-    }
-
-    // Command: Review all files in workspace
-    if (lowerMessage.includes('review all') || lowerMessage.includes('review workspace')) {
-      return await this.reviewWorkspace();
-    }
-
-    // Command: Explain code
-    if (lowerMessage.includes('explain')) {
-      return `To explain code:\n1. Select the code in the editor\n2. Right-click → CodeSentinel: Explain Issue\n3. Choose what you want to know\n\nOr paste code here and I'll explain it!`;
-    }
-
-    // Command: Fix code
-    if (lowerMessage.includes('fix')) {
-      return `To fix code:\n1. Select problematic code\n2. Right-click → CodeSentinel: Apply Smart Fix\n\nI'll analyze and fix all issues automatically!`;
-    }
-
-    // Command: Help
-    if (lowerMessage.includes('help') || lowerMessage === '?') {
-      return this.getHelpMessage();
-    }
-
-    // Default: Treat as general question
-    return await this.handleGeneralQuestion(message);
-  }
-
-  /**
-   * Review file by name (searches workspace)
-   */
-  async reviewFileByName(fileName) {
-    const workspaceFolders = vscode.workspace.workspaceFolders;
-    if (!workspaceFolders) {
-      return '❌ No workspace folder open. Please open a project first.';
-    }
-
-    // Find file
-    const files = await vscode.workspace.findFiles(`**/${fileName}`, '**/node_modules/**');
-    
-    if (files.length === 0) {
-      return `❌ File "${fileName}" not found in workspace.`;
-    }
-
-    if (files.length > 1) {
-      const fileList = files.map((f, idx) => `${idx + 1}. ${vscode.workspace.asRelativePath(f)}`).join('\n');
-      return `❓ Multiple files found:\n${fileList}\n\nPlease specify the full path.`;
-    }
-
-    // Review the file
-    const fileUri = files[0];
-    const document = await vscode.workspace.openTextDocument(fileUri);
-    const code = document.getText();
-    const language = document.languageId;
-
-    // Trigger review
-    const { reviewCodeForChat } = require('../commands/reviewCode');
-    const result = await reviewCodeForChat(code, language, fileName, fileUri);
-
-    return this.formatReviewResult(result, fileName);
-  }
-
-  /**
-   * Review folder recursively
-   */
-  async reviewFolder(folderPath) {
-    try {
-      const { reviewFolderCommand } = require('../commands/reviewFolder');
-      const result = await reviewFolderCommand(folderPath, true); // fromChat = true
-      
-      return result ? `Folder review\n\n${this.formatFolderSummary(result.summary)}` : 'Folder review cancelled.';
-    } catch (error) {
-      return `❌ Failed to review folder: ${error.message}`;
-    }
-  }
-
-  /**
-   * Review currently open file
-   */
-  async reviewCurrentFile() {
-    const editor = vscode.window.activeTextEditor;
-    if (!editor) {
-      return '❌ No file currently open in the editor.';
-    }
-
-    const code = editor.document.getText();
-    const language = editor.document.languageId;
-    const fileName = path.basename(editor.document.fileName);
-
-    const { reviewCodeForChat } = require('../commands/reviewCode');
-    const result = await reviewCodeForChat(code, language, fileName, editor.document.uri);
-
-    return this.formatReviewResult(result, fileName);
-  }
-
-  /**
-   * Review entire workspace
-   */
-  async reviewWorkspace() {
-    const { reviewWorkspaceCommand } = require('../commands/reviewFolder');
-    const result = await reviewWorkspaceCommand(true); // fromChat = true
-    
-    return result ? `Workspace review\n\n${this.formatFolderSummary(result.summary)}` : 'Workspace review cancelled.';
-  }
-
-  /**
-   * Handle general questions with AI (UNIVERSAL - Works with all models)
-   */
- /**
- * Handle general questions with AI (UNIVERSAL - Works with all models)
- */
-async handleGeneralQuestion(question) {
-    const aiClient = require('../services/aiClient');
-    const configManager = require('../services/configManager');
-    
-    try {
-        // Build conversation context from chat history
-        let contextPrompt = `You are CodeSentinel AI, a helpful code review assistant. Remember the conversation context.\n\n`;
-
-        // GET HISTORY LIMIT FIRST (before using it!)
-        const historyLimit = configManager.getChatHistoryLimit();
-        
-        // NOW use it to slice history
-        const recentHistory = this.chatHistory.slice(-historyLimit);
-        
-        if (recentHistory.length > 0) {
-            contextPrompt += `Recent conversation:\n`;
-            recentHistory.forEach(msg => {
-                contextPrompt += `${msg.role === 'user' ? 'User' : 'Assistant'}: ${msg.content}\n`;
-            });
-            contextPrompt += `\nNow respond to: ${question}`;
-        } else {
-            contextPrompt = question;
-        }
-
-        // Generate response using your universal AI client
-        const response = await aiClient.generate(contextPrompt, { 
-            systemPrompt: 'You are CodeSentinel AI. Be concise and helpful. Remember conversation context.',
-            maxTokens: 2000 
-        });
-
-        logger.info('Chat response generated. History length:', this.chatHistory.length);
-        return response;
-
-    } catch (error) {
-        logger.error('AI chat error:', error);
-        
-        return `❌ Error: ${error.message}`;
-    }
-}
-
-  /**
-   * Format review result for chat display
-   */
-  formatReviewResult(result, fileName) {
-    const { summary, issues } = result;
-    const { reviewSummary } = require('../review/report');
-    
-    let response = `**Review: ${fileName}**\n\n${reviewSummary(result)}\n\n`;
-    response += `📊 **Summary:**\n`;
-    response += `- Total Issues: ${summary.totalIssues}\n`;
-    response += `- Critical: ${summary.critical}\n`;
-    response += `- High: ${summary.high}\n`;
-    response += `- Medium: ${summary.medium}\n`;
-    response += `- Low: ${summary.low}\n`;
-    response += `- Risk Score: ${summary.riskScore}/100\n\n`;
-
-    if (issues.length > 0) {
-      response += `🔍 **Top Issues:**\n`;
-      issues.slice(0, 3).forEach((issue, idx) => {
-        response += `${idx + 1}. **[${issue.severity.toUpperCase()}]** ${issue.title || issue.description}\n`;
-      });
-      
-      if (issues.length > 3) {
-        response += `\n...and ${issues.length - 3} more issue(s)\n`;
-      }
-    }
-
-    response += `\n📄 Full report opened in webview panel.`;
-    return response;
-  }
-
-  /**
-   * Format folder summary
-   */
-  formatFolderSummary(summary) {
-    return `📊 **Summary:**
-- Files reviewed: ${summary.reviewed}
-- Partial: ${summary.partial}
-- Skipped: ${summary.skipped}${summary.limited ? ' (file limit reached)' : ''}
-- Total Issues: ${summary.totalIssues}
-- Total LOC: ${summary.totalLOC.toLocaleString()}
-- Critical: ${summary.critical}
-- High: ${summary.high}
-- Medium: ${summary.medium}
-- Low: ${summary.low}`;
-  }
-
-  /**
-   * Get help message
-   */
-  getHelpMessage() {
-    return `**CodeSentinel Chat Commands:**
-
-📝 **File Review:**
-- "review test.js" - Review specific file
-- "review current file" - Review open file
-- "review all" - Review entire workspace
-
-📁 **Folder Review:**
-- "review folder src" - Review folder
-- "review directory tests" - Review directory
-
-🔧 **Actions:**
-- "explain [code]" - Explain code
-- "fix [issue]" - Get fix suggestions
-- "help" - Show this message
-
-💡 **Tips:**
-- You can paste code directly for analysis
-- Ask general coding questions
-- All reviews appear in the side panel`;
-  }
-
-  /**
-   * Add message to chat
-   */
-  addMessage(role, content) {
-    const message = { role, content, timestamp: new Date().toISOString() };
-    this.chatHistory.push(message);
-
-    this.panel.webview.postMessage({
-      command: 'addMessage',
-      message
-    });
-  }
-
-  /**
-   * Generate HTML for chat panel
-   */
   getHtmlContent() {
     return `<!DOCTYPE html>
 <html lang="en">
@@ -459,6 +119,7 @@ async handleGeneralQuestion(question) {
 
         #chatInput {
             flex: 1;
+            min-width: 0;
             padding: 10px;
             background: var(--vscode-input-background);
             color: var(--vscode-input-foreground);
@@ -496,6 +157,13 @@ async handleGeneralQuestion(question) {
             font-size: 48px;
             margin-bottom: 20px;
         }
+        @media (max-width: 440px) {
+            .chat-input-container { padding: 10px; gap: 6px; }
+            button { padding: 8px 10px; }
+        }
+        @media (prefers-reduced-motion: reduce) {
+            .typing-indicator span { animation: none; }
+        }
     </style>
 </head>
 <body>
@@ -519,7 +187,7 @@ async handleGeneralQuestion(question) {
     </div>
 
     <div class="chat-input-container">
-        <input type="text" id="chatInput" placeholder="Type a command or question..." />
+        <input type="text" id="chatInput" aria-label="Command or question" placeholder="Type a command or question..." />
         <button onclick="sendMessage()">Send</button>
         <button onclick="clearChat()" style="background: var(--vscode-button-secondaryBackground);">Clear</button>
     </div>
@@ -551,9 +219,6 @@ async handleGeneralQuestion(question) {
 
         function clearChat() {
             vscode.postMessage({ command: 'clearChat' });
-            const emptyState = document.querySelector('.empty-state');
-            if (emptyState) emptyState.remove();
-            chatMessages.innerHTML = '<div class="empty-state"><div class="empty-state-icon">🤖</div><h3>Chat cleared!</h3></div><div class="typing-indicator" id="typingIndicator"><span></span><span></span><span></span></div>';
         }
 
         // Handle messages from extension
@@ -572,10 +237,17 @@ async handleGeneralQuestion(question) {
                     typingIndicator.style.display = 'none';
                     break;
                 case 'chatCleared':
-                    // Already handled
+                    chatMessages.replaceChildren(typingIndicator);
+                    typingIndicator.style.display = 'none';
+                    break;
+                case 'restoreHistory':
+                    chatMessages.replaceChildren(typingIndicator);
+                    message.messages.forEach(addMessageToUI);
                     break;
             }
         });
+
+        vscode.postMessage({ command: 'webviewLoaded' });
 
         function addMessageToUI(message) {
             // Remove empty state if exists

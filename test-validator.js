@@ -1,4 +1,4 @@
-const CodeValidator = require('/src/utils/codeValidat');
+const CodeValidator = require('./src/utils/codeValidator');
 
 // Test 1: Bad client code
 const badCode = `

@@ -1,3 +1,4 @@
+# Dev and build artifacts — never ship these
 .vscode/**
 .git/**
 .gitignore
@@ -5,15 +6,23 @@
 tsconfig.json
 *.vsix
 **/*.map
-**/node_modules/.bin/**
-**/node_modules/**/test/**
-**/node_modules/**/tests/**
-**/node_modules/**/*.md
-**/node_modules/**/.npmignore
+webpack.config.js
 .env
+.env.example
+.qodo/**
+
+# Test files — not needed in production
+tests/**
+test-validator.js
+verification_output.txt
+jest.config.js
+
+# Documentation that doesn't need to ship
 docs/**
 .github/**
 CodeSentinel_AI_Presentation.pptx
+src/registry/README.md
+src/scripts/**
 
 # Legacy agents and CLI installers have no extension entry points
 src/agents/projectBuilder.js
@@ -30,3 +39,14 @@ src/services/themeGenerator.js
 src/services/projectSession.js
 src/registry/registryTools.js
 src/registry/registryFetcher.js
+
+# node_modules dev-only subdirectories (keep production deps)
+**/node_modules/.bin/**
+**/node_modules/**/test/**
+**/node_modules/**/tests/**
+**/node_modules/**/*.md
+**/node_modules/**/.npmignore
+**/node_modules/**/CHANGELOG*
+**/node_modules/**/LICENSE*
+**/node_modules/**/*.ts
+!**/node_modules/**/*.d.ts

@@ -1,0 +1,91 @@
+name: CodeSentinel CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Lint, Test, and Build
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: 'npm'
+
+      - name: Install Dependencies
+        run: npm ci
+
+      - name: Run Linter
+        run: npm run lint
+
+      - name: Run Tests
+        run: npm run test
+
+      - name: Build VS Code Extension Package
+        if: runner.os == 'Linux'
+        run: npm run package
+
+      - name: Upload extension package
+        if: runner.os == 'Linux'
+        uses: actions/upload-artifact@v4
+        with:
+          name: codesentinel-vsix
+          path: '*.vsix'
+          if-no-files-found: error
+
+  builder-smoke:
+    name: Generated apps and MongoDB
+    runs-on: ubuntu-latest
+    services:
+      mongo:
+        image: mongo:8.0
+        ports:
+          - 27017:27017
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install builder runtime dependencies
+        run: npm ci --omit=dev --ignore-scripts
+      - name: Set up Chromium test tooling
+        run: |
+          npm install --prefix "$RUNNER_TEMP/codesentinel-browser" --no-save --ignore-scripts playwright@1.66.0
+          node "$RUNNER_TEMP/codesentinel-browser/node_modules/playwright/cli.js" install --with-deps chromium
+      - name: Generate, build, and exercise apps
+        env:
+          BUILDER_TEST_MONGO: mongodb://127.0.0.1:27017
+          BUILDER_PLAYWRIGHT: ${{ runner.temp }}/codesentinel-browser/node_modules/playwright
+        run: npm run test:builder:smoke
+
+  isolated-mern:
+    name: Isolated MERN journeys and repair
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Prepare browser and MERN images
+        run: |
+          docker build -t codesentinel-python-web:1 - < src/delivery/checks/Dockerfile
+          docker build -t codesentinel-mern:1 src/delivery/checks/mern
+      - name: Verify MongoDB, React journeys and bounded repair
+        run: node tests/smokeMern.cjs --repair

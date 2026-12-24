@@ -416,24 +416,20 @@ function createStatusBar(context) {
 
 /**
  * Register all extension commands
- * @param {vscode.ExtensionContext} context 
+ * @param {vscode.ExtensionContext} context
  */
 function registerCommands(context) {
-  // Import command handlers
-  const { reviewCodeCommand } = require('./commands/reviewCode');
-  const { autoFixCommand } = require('./commands/autoFix');
-  const { smartAutoFixCommand } = require('./commands/smartAutoFix');
-  const { explainIssueCommand } = require('./commands/explainIssue');
-  const { toggleDebugCommand, exportDebugInfo } = require('./commands/debugMode');
-  const { openSettingsCommand } = require('./commands/openSettings');
-  const { reviewFolderCommand, reviewWorkspaceCommand, smartFixFolderCommand } = require('./commands/reviewFolder');
-  const { chatPanelManager } = require('./webview/chatPanel');
+  // ✅ FIX: All command handler requires are LAZY (inside callbacks).
+  // If any single module fails to load, only THAT command fails.
+  // Other commands remain functional — no silent full-wipeout.
 
-  // Define all commands
   const commands = [
     {
       name: 'codeSentinel.reviewCode',
-      callback: reviewCodeCommand,
+      callback: async (...args) => {
+        const { reviewCodeCommand } = require('./commands/reviewCode');
+        await reviewCodeCommand(...args);
+      },
       description: 'Review the active file or selected code'
     },
     {
@@ -448,99 +444,130 @@ function registerCommands(context) {
     },
     {
       name: 'codeSentinel.autoFix',
-      callback: autoFixCommand,
+      callback: async (...args) => {
+        const { autoFixCommand } = require('./commands/autoFix');
+        await autoFixCommand(...args);
+      },
       description: 'Apply simple AI fix'
     },
     {
       name: 'codeSentinel.smartAutoFix',
-      callback: smartAutoFixCommand,
+      callback: async (...args) => {
+        const { smartAutoFixCommand } = require('./commands/smartAutoFix');
+        await smartAutoFixCommand(...args);
+      },
       description: 'Smart auto-fix: Analyze first, then fix all issues'
     },
     {
       name: 'codeSentinel.explainIssue',
-      callback: explainIssueCommand,
+      callback: async (...args) => {
+        const { explainIssueCommand } = require('./commands/explainIssue');
+        await explainIssueCommand(...args);
+      },
       description: 'Get detailed explanation of code issues'
     },
     {
       name: 'codeSentinel.toggleDebug',
-      callback: toggleDebugCommand,
+      callback: async (...args) => {
+        const { toggleDebugCommand } = require('./commands/debugMode');
+        await toggleDebugCommand(...args);
+      },
       description: 'Toggle debug mode for demonstrations'
     },
     {
       name: 'codeSentinel.openSettings',
-      callback: openSettingsCommand,
+      callback: async (...args) => {
+        const { openSettingsCommand } = require('./commands/openSettings');
+        await openSettingsCommand(...args);
+      },
       description: 'Open CodeSentinel settings'
     },
     {
       name: 'codeSentinel.exportDebugInfo',
-      callback: exportDebugInfo,
+      callback: async (...args) => {
+        const { exportDebugInfo } = require('./commands/debugMode');
+        await exportDebugInfo(...args);
+      },
       description: 'Export debug information for bug reports'
     },
     {
       name: 'codeSentinel.reviewFolder',
-      callback: reviewFolderCommand,
+      callback: async (...args) => {
+        const { reviewFolderCommand } = require('./commands/reviewFolder');
+        await reviewFolderCommand(...args);
+      },
       description: 'Review all code files in a folder'
     },
     {
       name: 'codeSentinel.reviewWorkspace',
-      callback: reviewWorkspaceCommand,
+      callback: async (...args) => {
+        const { reviewWorkspaceCommand } = require('./commands/reviewFolder');
+        await reviewWorkspaceCommand(...args);
+      },
       description: 'Review entire workspace'
     },
     {
       name: 'codeSentinel.smartFixFolder',
-      callback: smartFixFolderCommand,
+      callback: async (...args) => {
+        const { smartFixFolderCommand } = require('./commands/reviewFolder');
+        await smartFixFolderCommand(...args);
+      },
       description: 'Smart fix entire folder'
     },
     {
       name: 'codeSentinel.openChat',
-      callback: () => {
-        // Use global context if available, otherwise get from extension
-        const ctx = global.extensionContext || context;
-        chatPanelManager.createOrShow(ctx);
+      callback: (...args) => {
+        try {
+          const { chatPanelManager } = require('./webview/chatPanel');
+          const ctx = global.extensionContext || context;
+          chatPanelManager.createOrShow(ctx);
+        } catch (loadErr) {
+          logger.error('Failed to load chat panel:', loadErr);
+          vscode.window.showErrorMessage(`Chat panel failed to load: ${loadErr.message}`);
+        }
       },
       description: 'Open AI chat assistant'
     },
-     {
-    name: 'codeSentinel.generateCommitMessage',
-    callback: async () => {
-      const { generateCommitMessageCommand } = require('./commands/gitCommitGenerator');
-      await generateCommitMessageCommand();
+    {
+      name: 'codeSentinel.generateCommitMessage',
+      callback: async () => {
+        const { generateCommitMessageCommand } = require('./commands/gitCommitGenerator');
+        await generateCommitMessageCommand();
+      },
+      description: 'Generate Git commit message from staged changes'
     },
-    description: 'Generate Git commit message from staged changes'
-  },
-  {
-  name: 'codeSentinel.generateSnippet',
-  callback: async () => {
-    const { generateSnippetCommand } = require('./commands/snippetGenerator');
-    await generateSnippetCommand();
-  },
-  description: 'Generate code snippet from template or description'
-},
-{
-  name: 'codeSentinel.generateDocumentation',
-  callback: async () => {
-    const { generateDocumentationCommand } = require('./commands/docGenerator');
-    await generateDocumentationCommand();
-  },
-  description: 'Generate documentation for selected code'
-},
-{
-  name: 'codeSentinel.generateTests',
-  callback: async () => {
-    const { generateTestsCommand } = require('./commands/testGenerator');
-    await generateTestsCommand();
-  },
-  description: 'Generate unit tests for selected code'
-},
-      {
-    name: 'codeSentinel.generateProject',
-    callback: async () => {
-      const { generateProjectCommand } = require('./commands/projectGenerator');
-      await generateProjectCommand();
+    {
+      name: 'codeSentinel.generateSnippet',
+      callback: async () => {
+        const { generateSnippetCommand } = require('./commands/snippetGenerator');
+        await generateSnippetCommand();
+      },
+      description: 'Generate code snippet from template or description'
     },
-    description: 'Build complete project from description'
-  },
-
+    {
+      name: 'codeSentinel.generateDocumentation',
+      callback: async () => {
+        const { generateDocumentationCommand } = require('./commands/docGenerator');
+        await generateDocumentationCommand();
+      },
+      description: 'Generate documentation for selected code'
+    },
+    {
+      name: 'codeSentinel.generateTests',
+      callback: async () => {
+        const { generateTestsCommand } = require('./commands/testGenerator');
+        await generateTestsCommand();
+      },
+      description: 'Generate unit tests for selected code'
+    },
+    {
+      name: 'codeSentinel.generateProject',
+      callback: async () => {
+        const { generateProjectCommand } = require('./commands/projectGenerator');
+        await generateProjectCommand();
+      },
+      description: 'Build complete project from description'
+    },
     {
       name: 'codeSentinel.migrateSettings',
       callback: async () => {
@@ -565,8 +592,7 @@ function registerCommands(context) {
         logger.info('Cache cleared');
       },
       description: 'Clear analysis cache'
-    }
-    ,
+    },
     {
       name: 'codeSentinel.configureApiKey',
       callback: async () => {
@@ -639,7 +665,9 @@ function registerCommands(context) {
     }
   ];
 
-  // Register each command with error handling
+  // Register each command with per-command error handling
+  // ✅ FIX: Each command registers independently — one failure never blocks others
+  let registeredCount = 0;
   commands.forEach(cmd => {
     try {
       const disposable = vscode.commands.registerCommand(cmd.name, async (...args) => {
@@ -661,15 +689,14 @@ function registerCommands(context) {
       });
 
       context.subscriptions.push(disposable);
+      registeredCount++;
       logger.debug(`✅ Registered command: ${cmd.name}`);
     } catch (error) {
       logger.error(`Failed to register command ${cmd.name}:`, error);
-      // Show error but don't throw - allow other commands to register
-      vscode.window.showErrorMessage(`Failed to register command ${cmd.name}: ${error.message}`);
     }
   });
 
-  logger.info(`✅ Registered ${commands.length} commands`);
+  logger.info(`✅ Registered ${registeredCount}/${commands.length} commands`);
 }
 
 /**

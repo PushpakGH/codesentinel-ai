@@ -494,10 +494,8 @@ class ASTValidator {
         }
       }
       
-      // Step 5: Detect/Add Client Directive
       try {
-          const clientFeatures = this.detectClientSideFeatures(ast);
-          const needsUseClient = clientFeatures.hooks || clientFeatures.events || clientFeatures.browserAPIs;
+          const needsUseClient = this.detectClientSideFeatures(ast);
 
           if (needsUseClient && !code.includes('"use client"') && !code.includes("'use client'")) {
             ast.program.body.unshift(

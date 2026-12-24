@@ -24,9 +24,10 @@ async function reviewEditor(mode) {
   } catch (error) { void vscode.window.showErrorMessage(error.message); return null; }
 }
 
-async function reviewCodeForChat(source, language, fileName, uri) {
+async function reviewCodeForChat(source, language, fileName, uri, signal) {
   if (!vscode.workspace.isTrusted) throw new Error('Trust the workspace before requesting an AI review.');
-  const report = await analyzeEntries([{ source, language, file: fileName, uri: uri?.toString() }], { title: `Review of ${fileName}`, verify: true });
+  const report = await analyzeEntries([{ source, language, file: fileName, uri: uri?.toString() }], { title: `Review of ${fileName}`, verify: true, signal });
+  signal?.throwIfAborted();
   global.treeDataProvider?.addResult(uri?.fsPath || fileName, report);
   await displayReport(report);
   return report;

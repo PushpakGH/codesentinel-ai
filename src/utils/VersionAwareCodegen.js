@@ -303,7 +303,7 @@ class ErrorAnalyzer {
           }
           break;
           
-        case 'REMOVE_LOCAL_DEFINITION':
+        case 'REMOVE_LOCAL_DEFINITION': {
           // Remove const X = ... definitions that conflict with imports
           const defPattern = new RegExp(
             `(const|let|var)\\s+${fix.identifier}\\s*[:=][^;]+;\\s*\\n?`,
@@ -312,6 +312,7 @@ class ErrorAnalyzer {
           fixedCode = fixedCode.replace(defPattern, `// Removed: ${fix.identifier} (already imported)\n`);
           logger.info(`Applied fix: ${fix.description}`);
           break;
+        }
       }
     }
     

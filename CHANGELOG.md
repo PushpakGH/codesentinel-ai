@@ -2,11 +2,114 @@
 
 All notable changes to the CodeSentinel AI extension will be documented in this file.
 
+---
 
+## [2.0.2] - 2026-07-29 🐛 CHAT PANEL BUG FIX
+
+### 🐛 Bug Fixes
+- **Chat Panel Crash**: Fixed a critical `TypeError: configManager.getChatHistoryLimit is not a function` error which prevented the AI chat panel from working completely. Added missing configuration getters for chat history limits and agent feature toggles.
 
 ---
- 
-## [1.0.9] - 2025-12-30 ⭐ MAJOR UPDATE
+
+## [2.0.1] - 2026-07-29 🐛 BUG FIX RELEASE
+
+### 🐛 Bug Fixes
+- **Critical Fix**: Extension was previously missing required `node_modules` leading to runtime crash (`Cannot find module`) and preventing commands from loading.
+- **Command Registration Resiliency**: Re-architected command loading (`extension.js`) to use lazy requires. Now, if any single command module fails, the rest of the extension will continue to load and function normally, instead of crashing the entire setup.
+- **Fixed Packaging Config**: Adjusted `.vscodeignore` to properly include production dependencies while excluding development test files and artifacts.
+
+---
+
+## [2.0.0] - 2026-07-28 🚀 MAJOR RELEASE
+
+### 🌟 Headline Feature: AI Project Builder
+
+The biggest release in CodeSentinel's history. Version 2.0.0 transforms the extension from a **code review tool** into a complete **AI development partner** — capable of building full-stack projects from a single sentence.
+
+#### 🏗️ Project Builder Agent (Flagship Feature)
+
+Build complete Next.js / React projects from natural language descriptions in seconds.
+
+- **Natural Language Input**: Type `"Build a dashboard with user management and charts"` and get a full codebase
+- **Multi-Step AI Planning**: AI creates a detailed plan first — you approve before a single file is written
+- **5 Component Libraries**: Auto-discovers and installs from 125+ pre-built components
+  - **shadcn/ui** (65 components) — Forms, navigation, data display
+  - **daisyUI** (65 components) — Tailwind CSS utility components
+  - **Magic UI** (30 components) — Animated effects and backgrounds
+  - **Aceternity UI** (40 components) — Hero sections, 3D cards, parallax
+  - **Motion Primitives** (50 components) — Framer Motion animations
+- **Smart Dependency Installation**: Auto-runs `npx shadcn add` and `npm install` — zero manual setup
+- **File Generation**: Creates pages, routing, layouts, and configuration files
+- **Project History**: Tree view panel tracks all generated projects with resume support
+- **Production Security**: Path traversal prevention, dangerous command blocking, content sanitization
+
+**Example Prompts:**
+```
+"Create a landing page with hero section, features, and pricing"
+"Build an e-commerce catalog with filters and shopping cart"
+"Make a portfolio website with animated sections"
+"Dashboard with authentication and data tables"
+```
+
+#### 🔬 AST-Based Code Validation Engine (NEW)
+
+A production-grade, compiler-level code repair system used inside the Project Builder:
+
+- **Stack-based JSX tag matching** — Detects and auto-repairs mismatched opening/closing tags
+- **Auto-import resolution** — Scans for used PascalCase components, adds missing imports automatically
+- **Next.js `"use client"` detection** — Identifies React hooks, event handlers, and browser APIs; injects directive automatically
+- **TypeScript Compiler API integration** — Full `tsc` transpile check on generated files
+- **Import path normalization** — Corrects MagicUI/Aceternity paths to standard `@/components/ui/` aliases
+
+#### 🛡️ MCP Server (Model Context Protocol)
+
+Built-in MCP server enabling structured AI tool calls for workspace queries:
+
+- **Tool handlers**: Code review, file analysis, project status
+- **Resource handlers**: Component registry, design system, workspace context
+- **Event system**: Real-time progress events for tool calls
+- **Protocol adapter**: Fully compatible with Anthropic's MCP specification
+
+---
+
+### 🔧 Improvements in v2.0.0
+
+- **Automated Test Suite**: 13 Jest unit tests verifying core AST logic, auto-imports, and code generation
+- **CI/CD Pipeline**: GitHub Actions workflow — auto lint, test, and package on every commit
+- **ESLint Clean Build**: Fixed all 8 critical lint errors (duplicate class members, case-block scoping, useless catch, undeclared variables)
+- **Logger Portability**: Logger now works outside VS Code for CLI scripts and Jest tests
+- **Duplicate Methods Removed**: Cleaned duplicate `_handleUserMessage` and `_clearChat` in `chatViewProvider.js`
+- **Bug Fix**: `"use client"` directive injection in `ASTValidator.js` was silently failing — now fixed and covered by tests
+
+---
+
+### 📦 New Files in v2.0.0
+
+```
+.github/workflows/ci.yml       — GitHub Actions CI/CD pipeline
+.eslintrc.json                 — ESLint configuration
+tests/ASTValidator.test.js     — Jest test suite (13 tests)
+src/agents/projectBuilder.js   — Project Builder orchestrator
+src/agents/designSystemContext.js
+src/agents/promptEngineer.js
+src/services/planner.js        — Multi-step planning service
+src/services/discovery.js      — Component registry discovery
+src/services/generator.js      — File generation service
+src/services/stateManager.js   — Project state persistence
+src/services/fileSystemManager.js — Secure file I/O
+src/services/componentCatalog.js
+src/utils/ASTValidator.js      — AST-based code repair engine
+src/utils/ComponentTracker.js
+src/utils/VersionAwareCodegen.js
+src/registry/                  — 5 component library registries
+src/mcp/                       — MCP server implementation
+src/views/ProjectHistoryProvider.js
+```
+
+---
+
+ ## [1.0.9] - 2025-12-30 ⭐ MAJOR UPDATE
+
 
 ### 🚀 Major Features Added and fixes in previous features
 

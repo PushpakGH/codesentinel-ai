@@ -1,0 +1,18 @@
+{
+  "env": {
+    "node": true,
+    "es2020": true
+  },
+  "extends": "eslint:recommended",
+  "parserOptions": {
+    "ecmaVersion": 2022,
+    "sourceType": "script"
+  },
+  "rules": {
+    "no-unused-vars": ["warn", { "argsIgnorePattern": "^_" }],
+    "no-empty": "off",
+    "no-undef": "warn",
+    "no-redeclare": "warn",
+    "no-useless-escape": "off"
+  }
+}

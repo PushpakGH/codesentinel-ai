@@ -58,8 +58,10 @@ async function handleDesignSystemResource(uri) {
 async function handleRegistryResource(uri) {
   const { listAllComponents } = require('../registry/catalog');
   switch (uri) {
-    case 'codesentinel://registry/components':
-      return { contents: [{ uri, mimeType: 'application/json', text: JSON.stringify(await listAllComponents(), null, 2) }] };
+    case 'codesentinel://registry/components': {
+      const allComponents = await listAllComponents();
+      return { contents: [{ uri, mimeType: 'application/json', text: JSON.stringify(allComponents, null, 2) }] };
+    }
 
     default: {
       const registry = uri.slice('codesentinel://registry/'.length);

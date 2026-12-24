@@ -3,11 +3,24 @@
  * Supports debug mode and severity levels
  */
 
-const vscode = require('vscode');
+let vscode;
+try {
+  vscode = require('vscode');
+} catch (e) {
+  vscode = null;
+}
 
 class Logger {
   constructor() {
-    this.outputChannel = vscode.window.createOutputChannel('CodeSentinel AI');
+    if (vscode && vscode.window) {
+      this.outputChannel = vscode.window.createOutputChannel('CodeSentinel AI');
+    } else {
+      this.outputChannel = {
+        appendLine: (msg) => console.log(msg),
+        show: () => {},
+        clear: () => {}
+      };
+    }
     this.debugMode = false;
   }
 

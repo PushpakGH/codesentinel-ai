@@ -515,8 +515,6 @@ export default config;`;
          throw new Error(`Scaffolding failed: ${result.stderr || result.error || 'Unknown error'}`);
        }
 
-     } catch (error) {
-       throw error;
      } finally {
        // 4. Restore files
        for (const move of movedFiles) {

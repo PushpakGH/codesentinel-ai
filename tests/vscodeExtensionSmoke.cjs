@@ -31,6 +31,17 @@ async function run() {
       return action;
     });
     assert.equal(context.entities[0].fields[1].key, 'budget');
+    const { chatCommand } = require(path.join(extension.extensionPath, 'src/chat/chatController'));
+    const updates = [];
+    const record = event => updates.push(event);
+    global.sessionManager.on('update', record);
+    try {
+      await global.sessionManager.send('review workspace', {
+        command: chatCommand, historyLimit: 10, generate: () => assert.fail('Unexpected model request')
+      });
+      assert.ok(updates.some(event => event.message?.content?.includes('Unresolved relative import')));
+      assert.equal(global.sessionManager.messages.length, 0);
+    } finally { global.sessionManager.off('update', record); }
   } finally { await fs.rm(fixture, { recursive: true, force: true }); }
   const result = await global.mcpServer?.callTool('discover_components', { registry: 'codesentinel' });
   assert.ok(result?.components.some(component => component.name === 'canvas-grid' && component.installation === 'project-builder'));

@@ -205,6 +205,32 @@ ${patterns}
         model: config.get('ollamaModel', 'llama3')
      };
   }
+
+  // --- Missing Config Methods ---
+
+  getChatHistoryLimit() {
+    return vscode.workspace.getConfiguration('codeSentinel').get('chatHistoryLimit', 50);
+  }
+
+  getConfidenceThreshold() {
+    return vscode.workspace.getConfiguration('codeSentinel').get('confidenceThreshold', 85);
+  }
+
+  isValidatorAgentEnabled() {
+    return vscode.workspace.getConfiguration('codeSentinel').get('enableValidatorAgent', true);
+  }
+
+  isSecurityAgentEnabled() {
+    return vscode.workspace.getConfiguration('codeSentinel').get('enableSecurityAgent', true);
+  }
+
+  isAutoFixEnabled() {
+    return vscode.workspace.getConfiguration('codeSentinel').get('enableAutoFix', true);
+  }
+
+  applyFixesDirectly() {
+    return vscode.workspace.getConfiguration('codeSentinel').get('applyFixesDirectly', false);
+  }
 }
 
 // Export Singleton Instance
