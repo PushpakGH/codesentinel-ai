@@ -25,10 +25,11 @@ function diagnose(check, error) {
 
 // The manifest is created by writeTemplate. Diagnostic text never supplies a filesystem path.
 async function readGenerated(root, file) {
-  const full = path.resolve(root, file);
+  const canonicalRoot = await fs.realpath(root);
+  const full = path.resolve(canonicalRoot, file);
   const real = await fs.realpath(full);
   const stat = await fs.lstat(full);
-  if (!within(root, real) || path.relative(full, real) || !stat.isFile() || stat.nlink !== 1) {
+  if (!within(canonicalRoot, real) || path.relative(full, real) || !stat.isFile() || stat.nlink !== 1) {
     throw new Error('Refused to repair a linked or non-regular generated file.');
   }
   const text = await readSource(full, 512 * 1024);

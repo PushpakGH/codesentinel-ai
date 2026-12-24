@@ -58,6 +58,16 @@ test('cancellation stops a proposed repair before writing', async () => {
   expect(await fs.readFile(path.join(root, 'app.ts'), 'utf8')).toContain('import { read }');
 });
 
+test('permits a project root reached through a directory link', async () => {
+  await setup();
+  const alias = path.join(root, 'alias');
+  await fs.symlink(root, alias, process.platform === 'win32' ? 'junction' : 'dir');
+  const proposal = await proposeRepair(alias, files, 'typecheck', failure('app.ts'));
+  expect(proposal).toBeDefined();
+  await proposal.apply();
+  expect(await fs.readFile(path.join(root, 'app.ts'), 'utf8')).toContain("import { load");
+});
+
 test('failed retry is bounded and prevents handoff, with diagnostics and no model calls', async () => {
   const projectPath = path.join(root, 'failed');
   const check = jest.fn(async () => { throw new Error("apps/api/server.ts(16,24): error TS2304: Cannot find name 'handleRecords'."); });

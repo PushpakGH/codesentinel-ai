@@ -11,7 +11,7 @@ const cssFile = spec => (spec.stack === 'mern' ? 'apps/web/' : '') + 'src/site.c
 const digest = content => createHash('sha256').update(content).digest('hex');
 
 async function stylesheet(root, spec) {
-  const file = path.join(root, cssFile(spec));
+  const file = path.join(await fs.realpath(root), cssFile(spec));
   const stat = await fs.lstat(file);
   if (!stat.isFile() || stat.nlink !== 1 || stat.size > 512 * 1024 || path.relative(file, await fs.realpath(file))) {
     throw new Error('Cannot repair a linked or unexpected stylesheet.');

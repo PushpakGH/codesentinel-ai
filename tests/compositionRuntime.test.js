@@ -83,6 +83,20 @@ test('unapproved or stale CSS repair is refused and cannot hide overflowing cont
   await expect(repairLayout(root, spec, error)).rejects.toThrow('unsupported');
 });
 
+test('repairs a stylesheet when the project root has a directory link', async () => {
+  const file = path.join(root, 'src/site.css');
+  await fs.mkdir(path.dirname(file));
+  const original = '.node-trigger { min-width: 800px; }';
+  await fs.writeFile(file, original);
+  const alias = path.join(root, 'alias');
+  await fs.symlink(root, alias, process.platform === 'win32' ? 'junction' : 'dir');
+  const error = Object.assign(new Error('overflow'), { layout: {
+    hash: createHash('sha256').update(original).digest('hex'), issues: [{ target: 'node-trigger' }]
+  } });
+  await repairLayout(alias, { stack: 'nextjs' }, error);
+  expect(await fs.readFile(file, 'utf8')).toContain('max-width: 100%');
+});
+
 test('unselected browser checks are reported and selected ones cannot pass without evidence', async () => {
   const report = createBuildReport();
   const startup = jest.fn();
